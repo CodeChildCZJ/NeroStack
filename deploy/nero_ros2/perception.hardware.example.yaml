@@ -1,0 +1,9 @@
+# Actual vendor camera_name determines both topic namespace and optical frames.
+# For synthetic tests use perception.example.yaml instead.
+cameras:
+  cam_high:
+    input_namespace: /cam_high
+    pointcloud: true
+  cam_wrist:
+    input_namespace: /cam_wrist
+    pointcloud: true

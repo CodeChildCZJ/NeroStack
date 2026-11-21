@@ -1,0 +1,104 @@
+# Same file on WSL2 and Ubuntu; replace topics/frames with the deployed devices.
+motion:
+  joint_states_topic: /joint_states
+  expected_hardware_mode: mock
+  base_frame: nero_base
+  tcp_link: tcp_link
+  gripper_width_m: 0.076
+  velocity_scaling: 0.1
+  acceleration_scaling: 0.1
+  state_max_age_s: 0.5
+  timeout_s: 30.0
+  vla_acceleration_rad_s2: 20.0
+  vla_jerk_rad_s3: 800.0
+  vla_start_delay_s: 0.5
+  vla_use_length: 8
+  vla_inference_mode: synchronous
+  vla_latency_window: 5
+  vla_timing_margin_s: 0.01
+  vla_adaptive_lead: false
+  vla_adaptive_first_lead: true
+  vla_first_lead_min_s: 0.30
+  stationary_window_s: 0.3
+  stationary_extra_delay_s: 0.0
+  vla_lead_min_s: 0.05
+  vla_lead_max_s: 0.30
+  # Set to [cam_high] or [cam_high, cam_wrist] for live scene-dependent motion.
+  required_scene_cameras: [cam_high]
+  scene_max_age_s: 1.0
+  workspace_xyz_bounds: null
+# These values are provisional until measured on the physical setup.
+tcp_validated: false
+workspace_validated: false
+recovery_q: null
+hybrid:
+  # Explicit measured transform: canonical grasp frame -> NERO TCP.
+  grasp_frame_to_tcp: null
+  touch_links: [gripper_base, gripper_link1, gripper_link2]
+  geometry_max_age_s: 5.0
+  table_z: null
+  # Processing defaults below are provisional, not physical acceptance limits.
+  pregrasp_offset_m: 0.08
+  table_clearance_m: 0.012
+  min_hold_width_m: 0.002
+  follow_tol_m: 0.03
+  object_padding_m: 0.005
+# Optional sensor evaluator; planner finish does not set the outcome.
+# task: {kind: in_region, query: red cup, bounds: [[0,0,0], [1,1,1]], required_observations: 2}
+task: null
+scene:
+  cameras: [cam_high]
+  # Enable only with measured bounds and the same sensors_config as bringup.
+  # Set validated, measurement_source, bounds_xy, bottom_z, surface_tolerance_m,
+  # max_plane_deviation_m (tilt across bounds plus plane-fit residual).
+  table: null
+cameras:
+  cam_high:
+    rgb_topic: /nero/cam_high/image_raw
+    policy_rgb_topic: /cam_high/color/image_raw
+    color_info_url: null
+    color_info_sha256: null
+    ir_info_url: null
+    ir_info_sha256: null
+    intrinsics_artifact: null
+    depth_to_color_file: null
+    depth_to_color_sha256: null
+    handeye_artifact: null
+    intrinsics_quality: unknown_unverified
+    depth_topic: /nero/cam_high/depth_registered
+    info_topic: /nero/cam_high/camera_info
+    calibration_validated: false
+    serial: null
+    calibration_serial: null
+    calibration_frame_id: null
+    max_age_s: 1.0
+    max_sync_s: 0.05
+    arm_delay_max_s: null
+    # Moving capture needs a separately measured gripper receive delay.
+    gripper_delay_max_s: null
+    capture_uncertainty_s: null
+    qpos_static_tolerance_rad: null
+  cam_wrist:
+    rgb_topic: /nero/cam_wrist/image_raw
+    policy_rgb_topic: /cam_wrist/color/image_raw
+    color_info_url: null
+    color_info_sha256: null
+    ir_info_url: null
+    ir_info_sha256: null
+    intrinsics_artifact: null
+    depth_to_color_file: null
+    depth_to_color_sha256: null
+    handeye_artifact: null
+    intrinsics_quality: unknown_unverified
+    arm_delay_max_s: null
+    gripper_delay_max_s: null
+    capture_uncertainty_s: null
+    qpos_static_tolerance_rad: null
+    depth_topic: /nero/cam_wrist/depth_registered
+    info_topic: /nero/cam_wrist/camera_info
+    calibration_validated: false
+    serial: null
+    calibration_serial: null
+    calibration_frame_id: null
+    max_age_s: 1.0
+    max_sync_s: 0.05

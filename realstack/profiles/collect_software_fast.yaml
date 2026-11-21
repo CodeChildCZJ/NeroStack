@@ -1,0 +1,42 @@
+# = collect_software + 快速跟手 (2026-11-10 上机脚本扫频定的): 控制环 100 Hz + streaming_js (JS 模式, 无固件规划)
+# 200 Hz (speed_percent 11-19 起改 30); 数据集仍 30 fps (collect.fps)。
+# 依据 (脚本正弦, 命令 -> 从臂实测): movej@30Hz 固定滞后 ~100 ms, 周期 0.8 s (峰值 ~116°/s) 时幅度只到 56-65%、
+# 滞后 ~320 ms; 本配置 滞后 ~105-120 ms (快慢一致), 快动作幅度 86-90%, 高频抖动 RMS ≤0.21° (无振荡)。
+# 代价: 慢速时 ~5% 欠跟 + 静止关节 ~1° 稳态偏差 (JS 模式特性)。对标: 固件联动主臂发 0x151 = 06 06 64 AD
+# (speed 100% + MIT 0xAD) @ 223 Hz。待人手 A/B 手感 + 两模式数据对比 (TUNING ②③) 后再决定是否替换 collect_software。
+name: collect_software_fast
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+  leader: {enabled: true, source: standalone, can_channel: auto}  # 扫描找"只有主臂帧"的适配器
+  speed_percent: 30     # 11-19 czj: 默认一律 30% (100% 太快); 要快临时 --set hardware.speed_percent=N
+  gripper_force_n: 3.0   # 11-21 czj: 采集也统一 3 N (= 推理 main), 夹住方块时从臂读数和推理时一致; 之前默认 5 N
+control:
+  hz: 100
+  horizon: 8
+  backend: streaming_js
+  streaming: {rate_hz: 200}
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+  write_fault_stop_after: 50   # 写连续失败 50 次 (USB-CAN 掉线) -> FAULT + 停循环 (11-10 拔 hub 实测)
+policy:
+  port: 0
+  contract: agilex_b8
+teleop:
+  enabled: true
+  # czj 11-10: 主从差多大都慢速对齐过去 (不拒绝启动); 15% 速度走大段需要更长超时。人盯急停
+  approach_max_deg: 360
+  approach_timeout_s: 60
+logging:
+  video: false
+collect:
+  mode: software_teleop
+  # 11-11 czj 定: 以后默认 B 格式 (AgileX 官方原始目录, = ref 唯一真机成功那条管线: 官方 data_sync ->
+  # data_to_hdf5 -> hdf5_to_lerobot)。夹爪存 raw mm (同 6 月 b1_raw 131 条, 不归一)。旧 A 格式目录不会被混写。
+  writer: agilex_raw8
+  dataset_dir: nero_data/raw/_new   # 11-20 晚: 原始数据按 raw/<任务>/<批次> 整理; 采集前在界面里选好批次目录, 没选就落到 _new
+  task: put the blue block on the blue plate   # 11-11 新场景: 浅蓝泡沫方块 -> 浅蓝盘子 (旁边棕色碗是干扰物)
+  fps: 30
+safe_home_file: ../calib/safe_home.yaml

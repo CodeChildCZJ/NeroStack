@@ -1,0 +1,14 @@
+# NERO joint zero offsets (D57, 6a, 2026-11-16). Geometry only: true_angle = reading + offset_deg.
+# Do NOT add these to joint readings, commands, recorded data or VLA inputs/outputs (VLA was trained on raw readings).
+# Used by FK / TF / IK (ROS: applied to URDF joint origins at bringup; realstack: FK option).
+# j1 / j7 are not identifiable with the closed-chain board calibration -> 0.
+# Evidence: 42-pose fit; holdout on 10 unseen poses: camera->base error median 11.5 -> 3.6 mm (p95 9.2).
+# Paired hand-eye X (T_flange_wrist) is only valid together with these offsets.
+unit: deg
+joint_names: [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+offset_deg: [0.0, 0.55, 1.79, -0.59, 0.20, -0.56, 0.0]
+status: candidate
+evidence:
+  holdout: rpent_coordination/calib/results/holdout_val_r1.json
+  holdout_sha256: da7cbdbbd2b0b8b647bcc8455a89d9b2831c4d553719c9faa8901893c2e54a1b
+  fit: rpent_coordination/calib/results/chain_all_r2board_d

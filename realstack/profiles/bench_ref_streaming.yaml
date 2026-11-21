@@ -1,0 +1,23 @@
+# Plan 2a: = bench_ref, 只改一项 control.backend=streaming_js (后台线程按 rate_hz 插值连续发 move_js)。
+# 故意不填 control.streaming.rate_hz: 上机标定后填写 (CAN 带宽实测), 在此之前加载即 ConfigError,
+# 见 realstack/docs/TUNING_ON_ROBOT.md "流式 / MIT 后端"。临时试跑: --set control.streaming.rate_hz=<实测值>
+name: bench_ref_streaming
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: streaming_js
+  streaming:
+    smoothing: {enabled: true}   # Ruckig 平滑 (D43, 只对策略驱动生效; v = 固件 max_spd x speed_percent)
+  #   rate_hz:      # 上机标定后填写 (<= 500; 先 100 起, 看 jitter / CAN 错误帧)
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: []
+safe_home_file: ../calib/safe_home.yaml

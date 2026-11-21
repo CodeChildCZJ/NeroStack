@@ -1,0 +1,19 @@
+# Plan 2a: = bench_ref, 只改一项 policy.executor=blend (延迟对齐丢过期步 + 交接处线性混合)。
+# blend_lead=3 / blend_steps=4 取默认 (P2-R4), 上机 A/B 再调, 见 realstack/docs/TUNING_ON_ROBOT.md。
+name: bench_ref_blend
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: blend
+  shapers: []
+safe_home_file: ../calib/safe_home.yaml

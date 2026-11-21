@@ -1,0 +1,37 @@
+# = bench_ref_dagger + 快速跟手控制环: control.hz 100 + streaming_js 200 Hz (speed_percent 11-19 起改 30), 策略动作仍按
+#   训练数据集的 30 步/秒播放 (policy.action_hz 30; 步间关节线性插值, 多 ≤1 步 ≈ 33 ms 延迟, 见 realstack/policy/rate.py)。
+# 依据 (2026-11-10 上机脚本扫频, 命令 -> 从臂实测, 同 collect_software_fast): movej@30Hz 固件规划固定滞后 ~100 ms, 快动作
+#   (周期 0.8 s, 峰值 ~116°/s) 幅度只到 56-65%、滞后 ~320 ms -> 接管段从臂跟不上手; 100 Hz + streaming_js 200 Hz +
+#   speed 100: 滞后 ~105-120 ms, 快动作幅度 86-90%, 无振荡。不解耦的话 100 Hz 控制环会把策略动作播快 3.3 倍。
+# 录像 (logging.video, 默认开): RunRecord 只在 1/action_hz = 30 fps 网格上写帧 (相机本身 30 fps; 100 Hz 写七成是重复帧,
+#   mp4v 编码还挤占 10 ms 拍预算); telemetry 仍逐 10 ms 控制拍, extra_policy_step / extra_policy_alpha 两列给策略时间轴;
+#   `realstack export` 按 30 fps 重采样 (flywheel/export.py resample_rows)。
+# executor 仍 sync (= bench_ref_dagger): 块边界同步推理阻塞 70-250 ms 期间控制环也停 (接管段不受影响, 策略不被调用);
+#   想消掉可 --set policy.executor=prefetch。上机须验证项见 realstack/docs/TUNING_ON_ROBOT.md §6 "DAgger 快速控制环"。
+name: bench_ref_dagger_fast
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+  leader: {enabled: true, source: standalone, can_channel: auto}  # 主臂单独 USB-CAN (共总线会抢控制)
+  speed_percent: 30     # 11-19 czj: 默认一律 30% (100% 太快); 要快临时 --set hardware.speed_percent=N
+control:
+  hz: 100
+  horizon: 8
+  backend: streaming_js
+  streaming: {rate_hz: 200, smoothing: {enabled: true}}   # Ruckig 平滑 (D43): 只平滑策略段, 接管段 (采集) 不平滑
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+  write_fault_stop_after: 50   # 写连续失败 50 次 (USB-CAN 掉线) -> FAULT + 停循环 (11-10 拔 hub 实测)
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: []
+  action_hz: 30
+intervention:
+  enabled: true
+teleop:
+  enabled: true
+safe_home_file: ../calib/safe_home.yaml

@@ -1,0 +1,27 @@
+# 2026-11-11: = bench_ref_prefetch 原样, 只改 server (A800 b3_ref @127.0.0.1:9230 隧道) / prompt (蓝方块新任务) /
+# image_resize=224 / 打开键盘干预。真机冒烟 realstack 第 2/5/7/8 层用。
+# Plan 2a: = bench_ref, 只改一项 policy.executor=prefetch (块尾提前预取, 消 chunk 边界 200-250 ms 停顿)。
+# 对标 vla/async_prefetch_broker.py (client_b --prefetch); prefetch_lead 取默认 6, 上机按实测推理 p99 调,
+# 见 realstack/docs/TUNING_ON_ROBOT.md。
+name: b3_prefetch
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  host: 127.0.0.1          # A800 server 经 ssh 隧道 (ssh -N -L 127.0.0.1:9230:127.0.0.1:9230 A800x8)
+  port: 9230               # b3_ref server (serve/serve_b3_ref.sh)
+  prompt: put the blue block on the blue plate
+  image_resize: 224        # 客户端预缩图: 上传 1.8 MB -> 0.3 MB, 模型输入逐字节不变 (4bffac1)
+  contract: agilex_b8
+  executor: prefetch
+  shapers: []
+intervention:
+  enabled: true            # 控制台按键: h 停 / g 恢复 / x 清故障
+safe_home_file: ../calib/safe_home_kick.yaml   # 11-11 czj: b3 默认 kick 起步 (j2 抬 1 deg, 避开训练开头静止态; 否则 streaming 下模型不出发)

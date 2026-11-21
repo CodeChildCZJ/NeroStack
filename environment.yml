@@ -1,0 +1,78 @@
+# NERO 数据采集器 — Conda 环境定义
+#
+# 用法:
+#   conda env create -f environment.yml
+#   conda activate new_machine
+#
+# 说明:
+#   - 只列核心依赖,其余传递依赖由 pip 自动解析(避免不同机器版本冲突)
+#   - lerobot 锁定在旧 commit (我们用 v2.1 dataset 格式,不要升新版)
+#   - datasets 必须 < 3.0,新版 Column 类型不兼容上面 lerobot commit
+#   - opencv-python (含 GUI),不要用 opencv-python-headless
+#   - pyAgxArm / agx_cando 是 NERO 厂商私有 wheel,**不在 PyPI** —
+#     conda env create 完之后需要手动 pip install 厂商提供的 wheel,
+#     具体步骤看 INSTALL.md Step 3
+#   - 测试平台:Windows 10/11 + Python 3.10
+#
+# 升级依赖:
+#   conda env update -f environment.yml
+
+name: new_machine
+channels:
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      # ── GUI ───────────────────────────────────────────
+      - PyQt6>=6.5
+      - PyQt6-Qt6>=6.5
+      - PyQt6-sip>=13
+      - pyqtgraph>=0.13
+
+      # ── 数据集 (LeRobot v2.1 格式) ─────────────────────
+      # lerobot pin 旧 commit,API 简单;新版有 dataset v3 / Robot 抽象不兼容
+      - lerobot @ git+https://github.com/huggingface/lerobot@0cf864870cf29f4738d3ade893e6fd13fbd7cdb5
+      - "datasets>=2.19,<3.0"
+      - "huggingface_hub<0.37"
+      - pyarrow>=15
+
+      # ── 视频 / 图像 ───────────────────────────────────
+      - opencv-python==4.13.0.92   # 必须有 GUI,不要 headless
+      - av==17.0.1                 # PyAV (mp4 编解码,wheel 自带 ffmpeg)
+      - imageio
+      - imageio-ffmpeg
+      - pillow
+
+      # ── 数值 / 训练框架(lerobot dep) ──────────────────
+      - numpy
+      - "scipy>=1.10,<1.16"         # Offline numerical IK; FK remains NumPy-only
+      - pandas
+      - torch
+      - torchvision
+      - torchcodec
+
+      # ── 机器人 / CAN 总线 ─────────────────────────────
+      # pyAgxArm / agx_cando 厂商私有 wheel,见 INSTALL.md Step 3
+      - "python-can>=4.0"
+      - gs-usb                     # candleLight USB-CAN
+      - libusb-package
+      - pyusb
+
+      # ── 相机 SDK(可选) ─────────────────────────────
+      # realstack 的 RGB 走 OpenCV DSHOW, 不用它; pyorbbecsdk2 (SDK v2) 不支持我们的 DaBai DCW (OpenNI 协议)。
+      # DCW 深度要 pyorbbecsdk 1.x (OrbbecSDK v1), 装在单独的 orbbec_v1 conda 环境 (两者模块同名, 不能共存),
+      # 见 docs/orbbec_depth_design.md。这里保留 pyorbbecsdk2 只为旧脚本 scripts/vla_inference_python.py。
+      - pyorbbecsdk2
+
+      # ── 工具 ─────────────────────────────────────────
+      - h5py                       # 老 hdf5 路径兼容
+      - tqdm
+      - tyro
+      - typer
+      - rich
+      - PyYAML
+
+      # ── 测试 ─────────────────────────────────────────
+      - pytest>=7
+      - pytest-qt>=4

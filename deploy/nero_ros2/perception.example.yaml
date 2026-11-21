@@ -1,0 +1,9 @@
+# Topics from the camera driver or a rosbag, before rectification/registration.
+# The driver must also publish calibrated depth-to-color optical TF.
+cameras:
+  cam_high:
+    input_namespace: /camera_high
+    pointcloud: true
+  cam_wrist:
+    input_namespace: /camera_wrist
+    pointcloud: true

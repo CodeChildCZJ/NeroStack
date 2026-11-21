@@ -1,0 +1,17 @@
+cameras:
+  high:
+    height: 480
+    index: 0
+    measured_at: '2026-11-10T23:10:08'
+    median_ms: 64.37979999464005
+    n: 381
+    p90_ms: 84.6008999942569
+    width: 640
+  wrist:
+    height: 480
+    index: 1
+    measured_at: '2026-11-10T23:05:25'
+    median_ms: 58.87204999453388
+    n: 314
+    p90_ms: 77.79370000498602
+    width: 640

@@ -1,0 +1,23 @@
+# 诊断用: = bench_ref + 键盘干预 (诊断键位) + intervention_bias shaper。
+# 键位: h 停 / g 恢复 / x 清故障 / c 强制闭爪 / o 强制张爪 / j k = j7 -/+ 偏置 / u i = j4 / n m = j2 / r 清偏置
+# (= 旧 client_b --intervention)。用途: 诊断 (如手动拧回 j7 看模型能否抓到), 不用于采数据 / 评测。
+name: bench_ref_diag
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: [intervention_bias]
+intervention:
+  enabled: true
+  preset: diagnostic
+safe_home_file: ../calib/safe_home.yaml

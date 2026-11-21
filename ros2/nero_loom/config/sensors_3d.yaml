@@ -1,0 +1,23 @@
+# Provisional sensor processing settings; tune against the deployed scene.
+sensors: [cam_high]
+octomap_frame: nero_base
+octomap_resolution: 0.02
+cam_high:
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /nero/cam_high/scene_points
+  max_range: 2.0
+  point_subsample: 2
+  padding_offset: 0.01
+  padding_scale: 1.0
+  max_update_rate: 2.0
+  filtered_cloud_topic: /nero/cam_high/filtered_points
+cam_wrist:
+  # Enable after measured wrist timing and validated hand-eye are configured.
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /nero/cam_wrist/scene_points
+  max_range: 2.0
+  point_subsample: 2
+  padding_offset: 0.01
+  padding_scale: 1.0
+  max_update_rate: 2.0
+  filtered_cloud_topic: /nero/cam_wrist/filtered_points

@@ -1,0 +1,49 @@
+# gravity-check 姿态表 (deg, 7 关节; 夹爪不在此表: 全程不发夹爪指令, 保持当前开口)。
+# 生成: python -m realstack gravity-check --make-poses --n 10 (数据: nero_data/)
+# 规则: pose0 = SAFE_HOME (在固件限位外, 只有逐关节 move_cpv 能到, 豁免限位检查); 其余全部是从臂在采集数据里
+#   真走过的帧 (source = 数据集/episode/frame), 在 calib/joint_limits_spec.yaml 内留 >= 3 deg,
+#   SDK MDH 正运动学: 法兰 / 腕心 z >= 0.25 m (v8 抓取最低法兰 z 约 0.14 m), 肘 z >= 0.05 m;
+#   行程 (关节直线 + 等角速度两种近似) 途中法兰 / 腕心 z >= 0.2 m。
+#   挑法: j2/j4/j6 (权 1) + j3/j5 (权 0.5) 加权关节空间最远点采样; 顺序 = 最近邻 (相邻 <= 25 deg 直达, 否则途经 SAFE_HOME)。
+# 改动后跑 pytest realstack/tests/test_gravity_check.py (校验限位 / 高度 / 路径)。
+unit: deg
+poses:
+- name: p00_safe_home
+  q: [0.879, -100.485, 2.006, 125.909, 0.43, -4.166, 95.913]
+  source: {file: realstack/calib/safe_home.yaml}
+- name: p01
+  q: [-5.79, -30.94, 1.32, 113.1, -0.4, 16.16, 62.11]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 24, frame: 62}
+  flange_z_m: 0.441
+- name: p02
+  q: [-26.64, 20.4, -33.29, 111.84, -48.82, -30.14, 16.56]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 14, frame: 128}
+  flange_z_m: 0.254
+- name: p03
+  q: [-2.86, 32.2, 11.29, 81.7, 3.72, 8.71, 38.67]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 6, frame: 89}
+  flange_z_m: 0.296
+- name: p04
+  q: [2.52, 53.51, -20.4, 51.62, -16.73, -36.9, 45.66]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 27, frame: 221}
+  flange_z_m: 0.256
+- name: p05
+  q: [-18.45, 65.49, -26.41, 28.13, 14.95, -9.63, 66.06]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 33, frame: 293}
+  flange_z_m: 0.258
+- name: p06
+  q: [19.94, 69.04, 8.14, 10.43, -8.42, 17.07, 77.29]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 54, frame: 203}
+  flange_z_m: 0.3
+- name: p07
+  q: [-25.95, 58.67, 53.17, 52.31, -55.46, 8.65, 74.31]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 28, frame: 353}
+  flange_z_m: 0.27
+- name: p08
+  q: [-11.75, 22.35, 61.82, 118.03, 18.62, 53.17, 21.08]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 13, frame: 278}
+  flange_z_m: 0.261
+- name: p09
+  q: [56.67, 13.01, -20.51, 118.2, 34.78, 20.23, 36.38]
+  source: {dataset: nero_data/pick_pink_sponge_v8, episode: 40, frame: 299}
+  flange_z_m: 0.268

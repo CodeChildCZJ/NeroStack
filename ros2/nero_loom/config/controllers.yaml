@@ -1,0 +1,40 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    arm_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+    gripper_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+arm_controller:
+  ros__parameters:
+    joints: [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    state_publish_rate: 50.0
+    action_monitor_rate: 20.0
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      goal_time: 2.0
+      stopped_velocity_tolerance: 0.05
+      # Provisional software checks; validate tracking errors on the actual arm.
+      joint1: {trajectory: 0.2, goal: 0.02}
+      joint2: {trajectory: 0.2, goal: 0.02}
+      joint3: {trajectory: 0.2, goal: 0.02}
+      joint4: {trajectory: 0.2, goal: 0.02}
+      joint5: {trajectory: 0.2, goal: 0.02}
+      joint6: {trajectory: 0.2, goal: 0.02}
+      joint7: {trajectory: 0.2, goal: 0.02}
+gripper_controller:
+  ros__parameters:
+    set_last_command_interface_value_as_state_on_activation: false
+    joints: [gripper]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    constraints:
+      goal_time: 2.0
+      # Contact prevents zero-width arrival. Keep the force-limited reference;
+      # sensor tools establish holding independently of trajectory completion.
+      stopped_velocity_tolerance: 0.0
+      gripper: {trajectory: 0.0, goal: 0.0}

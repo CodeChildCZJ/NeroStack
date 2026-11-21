@@ -1,0 +1,20 @@
+# Plan 2a: = bench_ref, 只改一项 policy.executor=prefetch (块尾提前预取, 消 chunk 边界 200-250 ms 停顿)。
+# 对标 vla/async_prefetch_broker.py (client_b --prefetch); prefetch_lead 取默认 6, 上机按实测推理 p99 调,
+# 见 realstack/docs/TUNING_ON_ROBOT.md。
+name: bench_ref_prefetch
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: prefetch
+  shapers: []
+safe_home_file: ../calib/safe_home.yaml

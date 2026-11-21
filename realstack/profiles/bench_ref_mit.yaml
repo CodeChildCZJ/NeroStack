@@ -1,0 +1,25 @@
+# Plan 2a: = bench_ref, 只改一项 control.backend=mit (后台线程按 rate_hz 发 move_mit 位置+阻抗)。
+# 故意不填 control.mit.rate_hz / kp / kd: 上机标定后填写 (先低刚度再升), 在此之前加载即 ConfigError,
+# 见 realstack/docs/TUNING_ON_ROBOT.md "流式 / MIT 后端"。
+name: bench_ref_mit
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: mit
+  # mit:
+  #   rate_hz:      # 上机标定后填写 (<= 500; MIT 每步 7 帧 CAN)
+  #   kp: [...]     # 上机标定后填写 (7 个, (0, 500], 先低刚度再升)
+  #   kd: [...]     # 上机标定后填写 (7 个, [0, 5])
+  #   t_ff: [...]   # 可选, 默认全 0
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: []
+safe_home_file: ../calib/safe_home.yaml

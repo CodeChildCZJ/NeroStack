@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nero-stack"
+version = "0.1.0"
+description = "NERO hardware, perception, collection and VLA/ROS runtime adapters"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.10,<1.16",
+    "pydantic>=2,<3",
+    "PyYAML>=6",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "pytest-timeout"]
+nero-policy = ["openpi-client==0.1.2", "pillow>=10"]
+smoothing = ["ruckig==0.19.4"]
+camera = ["opencv-python", "pillow>=10"]
+ui = ["PyQt6>=6.5", "pyqtgraph>=0.13", "opencv-python", "python-can>=4"]
+data = ["pyarrow>=15", "av", "imageio", "pillow>=10"]
+lerobot = [
+    "lerobot @ git+https://github.com/huggingface/lerobot@0cf864870cf29f4738d3ade893e6fd13fbd7cdb5",
+    "datasets>=2.19,<3.0",
+    "huggingface_hub<0.37",
+    "pyarrow>=15",
+    "av",
+]
+
+[project.scripts]
+realstack = "realstack.apps.cli:main"
+nero-scene-clouds = "nero_runtime.scene_clouds:main"
+
+[tool.setuptools]
+license-files = ["licenses/*.txt", "THIRD_PARTY_NOTICES.md"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["realstack*", "nero_runtime*", "nero_data_ui*", "data_pipeline*"]
+exclude = ["*.tests", "*.tests.*", "*.debug", "*.debug.*"]
+
+[tool.setuptools.package-data]
+realstack = ["profiles/*.yaml", "calib/*.yaml", "calib/*.template", "calib/*.json", "calib/nero_urdf/*"]
+nero_data_ui = ["*.json", "resources/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["realstack/tests", "tests"]

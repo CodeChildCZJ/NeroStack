@@ -1,0 +1,14 @@
+# This slave arm's firmware table, changed and confirmed on 2026-11-11.
+# Source: realstack/calib/joint_limits_spec.yaml; re-read on the physical arm.
+# Not a generic NERO factory profile. No SDK clipping is enabled.
+unit: deg
+limits:
+  - [-157, 157]
+  - [-100.5, 104.2]
+  - [-160.7, 160]
+  - [-60, 126]
+  - [-160.7, 160]
+  - [-43.5, 55]
+  - [-97.4, 98.1]
+# rad/s from the saved firmware backup; speeds were not changed with positions.
+max_velocity_rad_s: [3.14, 3.14, 3.14, 3.14, 3.92, 3.92, 3.92]

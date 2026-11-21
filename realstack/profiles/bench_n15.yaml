@@ -1,0 +1,18 @@
+# 对标 experiments/agilex_route/client_b 默认行为
+name: bench_n15
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9504
+  contract: agilex_b8
+  executor: sync
+  shapers: []
+safe_home_file: ../calib/safe_home.yaml

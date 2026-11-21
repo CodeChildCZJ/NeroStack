@@ -1,0 +1,11 @@
+# streaming_js 重力下垂补偿系数 (control/sag.py): 下发 q = 目标 + clip(slope * tau_g(目标) + offset, ±max_abs_deg)。
+# 2026-11-11 标定: 真机回放 (replay_episode, streaming_js 200 Hz) 命令静止帧 704 个, 从臂 命令-实际 vs URDF 重力矩线性拟合:
+#   j2: +0.084 deg/Nm * tau - 0.31 (相关 0.98, tau -7.3..+6.5 Nm)
+#   j4: +0.663 deg/Nm * tau + 0.53 (相关 0.45, tau 只跨 -2.7..-1.5; 斜率与采集数据 主-从 拟合 0.673 (相关 0.91) 一致)
+#   j3 相关 0.35 -> 不补; j1/j5/j6/j7 重力矩 ~0 -> 不补。
+# 校验: 预测 j2 home (+6.5 Nm) +0.24 / 抓取位 (-6 Nm) -0.81 vs 实测 +0.25 / -0.33..-0.83; j4 (-2 Nm) -0.80 vs 实测 -0.70。
+# 换夹爪 / 加负载 / 换臂要重标 (runs/_tools/follower_sag_fit.txt 的做法)。
+slope_deg_per_nm: [0.0, 0.084, 0.0, 0.663, 0.0, 0.0, 0.0]
+offset_deg:       [0.0, -0.31, 0.0, 0.53, 0.0, 0.0, 0.0]
+max_abs_deg: 2.0
+ramp_s: 0.5

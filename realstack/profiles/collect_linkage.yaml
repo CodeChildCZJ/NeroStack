@@ -1,0 +1,25 @@
+# 采集 firmware_linkage (Plan 3 T6, = 现做法 nero_data_ui / record_b_raw): 固件主从联动, 软件**只读** --
+# 只 robot.connect() + init_effector (读从臂夹爪), 不 enable / 不改联动 / 不下发 / 不 disconnect;
+# CAN 嗅探主臂 (action) 与从臂 (state), EpisodeRecorder 写盘。键位: space 开始/暂停, s 保存, backspace 丢弃, esc 退出。
+# control / policy 段是 schema 必填占位 (本模式不跑控制循环, 不连 server)。dataset_dir 相对路径按仓库根解析。
+name: collect_linkage
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+  leader: {enabled: true, source: sdk_bus}
+  gripper_force_n: 3.0   # 11-21 czj: 采集也统一 3 N (= 推理 main); 之前默认 5 N
+control:
+  horizon: 8
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 0
+  contract: agilex_b8
+collect:
+  mode: firmware_linkage
+  writer: lerobot16
+  dataset_dir: nero_data/realstack_collect_linkage
+  task: pick the pink sponge and place it in the blue bucket
+safe_home_file: ../calib/safe_home.yaml

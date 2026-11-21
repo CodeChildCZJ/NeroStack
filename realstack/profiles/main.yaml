@@ -1,0 +1,56 @@
+# 2026-11-20 晚 czj: 原 b3_dagger 改名 main = 专属默认 profile (`python -m realstack run` 不写 --profile 就用它)。
+# 默认: 223:9238 (g100_h30_rtc 14999) + rtc h30 (lead 24) + 主臂镜像 + 30% + 夹爪 3 N。下面是历史注释。
+# 2026-11-19 czj: 改回控制环 30 Hz (不设 action_hz) + 训练起步位 safe_home_kick。上机实测同一 u30g 14999:
+#   100 Hz + action_hz 30 -> 下抓浅 (j2 最大 23.9 / j4 最小 114.9), 30 Hz -> 回到 11-16 能抓的水平 (35.7 / 102.9)。
+#   疑因: 步间插值让从臂比训练时的 "下一帧" 晚到 0.5-1 步, ref 约定的模型对 state 敏感 -> 每块少走; 且 100 Hz 下笔记本更忙,
+#   推理往返中位 330 vs 206 ms。代价: 接管时从臂也按 30 Hz 跟主臂 (bench_ref_dagger 同款, 可用)。以下为 11-11 原注释 (100 Hz 依据):
+# 2026-11-11: = bench_ref_dagger_fast 原样 (控制环 100 Hz + streaming_js 200 Hz + 策略 action_hz 30, 接管跟手 = 采集
+# collect_software_fast 同款), 只改 server (A800 b3_ref @127.0.0.1:9230) / prompt / image_resize=224。
+# = bench_ref_dagger + 快速跟手控制环: control.hz 100 + streaming_js 200 Hz (speed_percent 11-19 起改 30), 策略动作仍按
+#   训练数据集的 30 步/秒播放 (policy.action_hz 30; 步间关节线性插值, 多 ≤1 步 ≈ 33 ms 延迟, 见 realstack/policy/rate.py)。
+# 依据 (2026-11-10 上机脚本扫频, 命令 -> 从臂实测, 同 collect_software_fast): movej@30Hz 固件规划固定滞后 ~100 ms, 快动作
+#   (周期 0.8 s, 峰值 ~116°/s) 幅度只到 56-65%、滞后 ~320 ms -> 接管段从臂跟不上手; 100 Hz + streaming_js 200 Hz +
+#   speed 100: 滞后 ~105-120 ms, 快动作幅度 86-90%, 无振荡。不解耦的话 100 Hz 控制环会把策略动作播快 3.3 倍。
+# 录像 (logging.video, 默认开): RunRecord 只在 1/action_hz = 30 fps 网格上写帧 (相机本身 30 fps; 100 Hz 写七成是重复帧,
+#   mp4v 编码还挤占 10 ms 拍预算); telemetry 仍逐 10 ms 控制拍, extra_policy_step / extra_policy_alpha 两列给策略时间轴;
+#   `realstack export` 按 30 fps 重采样 (flywheel/export.py resample_rows)。
+# executor 仍 sync (= bench_ref_dagger): 块边界同步推理阻塞 70-250 ms 期间控制环也停 (接管段不受影响, 策略不被调用);
+#   想消掉可 --set policy.executor=prefetch。上机须验证项见 realstack/docs/TUNING_ON_ROBOT.md §6 "DAgger 快速控制环"。
+name: main
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+  leader: {enabled: true, source: standalone, can_channel: auto}  # 主臂单独 USB-CAN (共总线会抢控制)
+  speed_percent: 30     # 11-19 czj: 默认一律 30% (100% 太快); 要快临时 --set hardware.speed_percent=N
+  startup_home: wait     # 11-19: 启动回起步位按 home 速度 (100->50%) 等到位再开拍; send_only 时全速冲 home 被半路急刹, 很响
+  gripper_force_n: 3.0   # 11-19: 5 N 反复夹 -> 从臂夹爪电机过热保护 (motor_overheating, 断使能); 降到 3 N
+control:
+  hz: 30          # 11-19: 与训练数据 30 fps 同拍 (100 Hz 时下抓浅, 见文件头)
+  horizon: 30     # 11-20 晚 czj: 默认 rtc h30 (g100_h30_rtc 模型一次给 30 步); 旧 u30g (只给 10) 要 --set control.horizon=10
+  backend: streaming_js
+  streaming: {rate_hz: 200, smoothing: {enabled: false}}  # 11-21 czj: 推理也关 Ruckig (= 采集; 实测不卡, 臂延迟 200->133 ms); 要开 --set control.streaming.smoothing.enabled=true
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+  write_fault_stop_after: 50   # 写连续失败 50 次 (USB-CAN 掉线) -> FAULT + 停循环 (11-10 拔 hub 实测)
+policy:
+  host: 127.0.0.1        # 11-20 晚: 223 A6000 局域网直连 (不走隧道, 需 $env:NO_PROXY 含 127.0.0.1)
+  port: 9238               # g100_h30_rtc 14999; 旧 u30g 走 A800 隧道: --set policy.host=127.0.0.1 policy.port=9235
+  prompt: put the blue block on the blue plate
+  image_resize: 224        # 客户端预缩图 (4bffac1)
+  contract: agilex_b8
+  # 11-20 晚 czj: 默认 rtc h30。同模型 5 种对比: rtc 交接跳变中位 0.19 deg、夹爪回勾 0.27 次/分;
+  #   blend_h30 回勾 5.6 次/分 (两块方案打架), blend_h10 9.5% 拍等不到新块, prefetch_h10 交接跳 2.4 deg。
+  #   回旧 blend_l7: --set policy.executor=blend control.horizon=10 policy.executor_params.blend_lead=7
+  executor: rtc
+  executor_params: {rtc_lead: 24, blend_lead: 7, infer_timeout_s: 5}   # 剩 24 步发下一请求; 承诺前缀按 server 声明截到 12
+  allowed_conditioning: [committed_prefix, delay_steps, execution_horizon]
+  shapers: []
+intervention:
+  enabled: true
+teleop:
+  enabled: true
+  leader_mirror:      # 11-19 DAgger 方案 A: 策略段主臂受控跟随从臂, 按 t 切零力拖动。先跑 realstack leader-probe 实测切换再开
+    enabled: true     # 11-20 晚: DAgger 默认开镜像
+safe_home_file: ../calib/safe_home_kick.yaml   # 11-19 晚: 回训练起步位 (模型优先)。主臂受控到不了 j4 125.9 / j7 95.9, 起步对齐按主臂可达范围比 (TeleopSource.align_ref)

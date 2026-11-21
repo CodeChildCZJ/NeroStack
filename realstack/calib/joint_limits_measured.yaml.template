@@ -1,0 +1,26 @@
+# 实测关节限位模板 (人读单位 deg, 加载时换 rad)。复制为 joint_limits_measured.yaml 后填实测值, 再在 profile 里:
+#   safety.joint_limits_file: ../calib/joint_limits_measured.yaml
+#   hardware.sdk_joint_limits_from_safety: true     # 可选: SDK create 时透传同一组数 + 打开 SDK 钳位
+# 详细步骤与判据见 realstack/docs/TUNING_ON_ROBOT.md "关节限位"。
+#
+# 怎么测 (每个关节、每个方向各一次, 臂失能/拖动示教状态, 急停在手):
+#   1. 打开 nero_data_ui, 看从臂读数面板的 "Follow J1..J7 (deg)"。
+#   2. 手拖该关节慢慢到机械极限 (感到硬止挡或控制器报限位即停, 不要硬怼)。
+#   3. 记下 Follow Jn 的 deg 读数, 往回收 2-3 deg 余量后填入下表 (lo 取 读数+余量, hi 取 读数-余量)。
+#   4. 填完逐项核对: SAFE_HOME (calib/safe_home.yaml) 必须在表内, 否则开透传时启动即 ConfigError。
+#
+# 背景 (controller 统计 08-13 的 30 条录制):
+#   - 当前 joint_limits.yaml = SDK 出厂预设; 原始策略动作有 12% 帧超表 (j4 2664 帧 / j7 2121 / j2 914),
+#     其中 1024 帧在前 60 帧 (离开 home 时)。
+#   - 实测 state 到过 j4 125.9 / j7 95.9 / j2 -100.5; SAFE_HOME 自己就在表外 (j2 -100.485, j4 125.909, j7 95.913)。
+#   - 保守过渡建议 j4 hi 128 / j7 ±98 / j2 ±103, 仅在上机确认机械余量后使用。
+# 下面的数值是出厂预设的占位 (= joint_limits.yaml), 不是实测值; 未实测的关节保持出厂值。
+unit: deg
+limits:
+  - [-155, 155]   # j1  实测: lo=____ hi=____
+  - [-100, 100]   # j2  实测: lo=____ hi=____  (SAFE_HOME j2=-100.485, 出厂表不含)
+  - [-158, 158]   # j3  实测: lo=____ hi=____
+  - [-58, 123]    # j4  实测: lo=____ hi=____  (SAFE_HOME j4=125.909, 出厂表不含)
+  - [-158, 158]   # j5  实测: lo=____ hi=____
+  - [-42, 55]     # j6  实测: lo=____ hi=____
+  - [-90, 90]     # j7  实测: lo=____ hi=____  (SAFE_HOME j7=95.913, 出厂表不含)

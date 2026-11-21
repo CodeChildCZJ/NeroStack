@@ -1,0 +1,5 @@
+# nero_data_ui dependencies (on top of data_pipeline/requirements.txt)
+PyQt6>=6.5
+pyqtgraph>=0.13
+pytest>=7
+pytest-qt>=4

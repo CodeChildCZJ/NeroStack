@@ -1,0 +1,563 @@
+{
+ "_source": "realstack/config/loader.profile_snapshot(load_profile(name)) @ commit 3f3693e (Plan 1 合入 exp); 路径归一: <PKG>=realstack 包目录, <ROOT>=仓库根。由 git archive 3f3693e 解包后生成; 冻结参照, 永不修改。",
+ "profiles": {
+  "bench_act": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_act",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9507,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_n15": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_n15",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9504,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_n17": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_n17",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9505,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_oft": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_oft",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9503,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_pi0": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_pi0",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9502,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_pi05": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_pi05",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9501,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_ref": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_ref",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9229,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "bench_smolvla": {
+   "control": {
+    "backend": "movej",
+    "horizon": 8,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "bench_smolvla",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9506,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  },
+  "ref": {
+   "control": {
+    "backend": "movej",
+    "horizon": 10,
+    "hz": 30.0,
+    "max_steps": null
+   },
+   "hardware": {
+    "arm": "nero_sdk",
+    "cam_mapping_file": "<ROOT>/nero_data/cam_mapping.json",
+    "cameras": [
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "high",
+      "width": 640
+     },
+     {
+      "backend": "auto",
+      "fps": 30,
+      "height": 480,
+      "index": null,
+      "name": "wrist",
+      "width": 640
+     }
+    ],
+    "can_channel": "0",
+    "can_interface": "agx_cando",
+    "firmware": "V112",
+    "gripper_force_n": 5.0,
+    "speed_percent": 30
+   },
+   "logging": {
+    "live_viz": false,
+    "root": "<ROOT>/runs",
+    "video": true
+   },
+   "name": "ref",
+   "policy": {
+    "contract": "agilex_b8",
+    "executor": "sync",
+    "expect_action_dim": 8,
+    "host": "127.0.0.1",
+    "port": 9229,
+    "prompt": "pick the pink sponge and place it in the blue bucket",
+    "shapers": []
+   },
+   "safe_home_file": "<PKG>/calib/safe_home.yaml",
+   "safety": {
+    "fault_hold_after": 3,
+    "gripper_limits_m": [
+     0.0,
+     0.1
+    ],
+    "joint_limits_file": "<PKG>/calib/joint_limits.yaml",
+    "max_joint_speed_rad_s": 4.1887902047863905,
+    "rate_dt": "nominal",
+    "watchdog_timeout_s": 1.0
+   }
+  }
+ }
+}

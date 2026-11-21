@@ -1,0 +1,19 @@
+# Plan 2a: = bench_ref, 只改一项 policy.shapers=[gripper_latch] (夹爪闭合锁存, 对标 vla/safety.py use_latch)。
+# 注意: HOLD 后 resume 会取消锁存, 已闭合的爪可能被模型重新张开 (README "动作插件")。
+name: bench_ref_latch
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: [gripper_latch]
+safe_home_file: ../calib/safe_home.yaml

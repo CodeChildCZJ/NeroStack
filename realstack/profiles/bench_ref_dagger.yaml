@@ -1,0 +1,26 @@
+# = bench_ref + DAgger 人工接管 (Plan 3 T6): 运行中按 t 接管 (主臂经 TeleopSource -> 安全链转发), b 交还策略。
+# RunRecord telemetry 每拍 source 列 = policy / blend / teleop / hold / starved, extra_leader_q / extra_leader_grip = 主臂读数。
+# 上机前须标定 teleop.leader_gripper_scale / blend_s / 对齐容差 (见 realstack/docs/TUNING_ON_ROBOT.md)。
+name: bench_ref_dagger
+hardware:
+  cameras:
+    - {name: high}
+    - {name: wrist}
+  cam_mapping_file: ../../nero_data/cam_mapping.json
+  leader: {enabled: true, source: standalone, can_channel: auto}  # 主臂单独 USB-CAN (共总线会抢控制)
+control:
+  horizon: 8
+  backend: movej
+safety:
+  joint_limits_file: ../calib/joint_limits_spec.yaml
+  write_fault_stop_after: 50   # 写连续失败 50 次 (USB-CAN 掉线) -> FAULT + 停循环 (11-10 拔 hub 实测)
+policy:
+  port: 9229
+  contract: agilex_b8
+  executor: sync
+  shapers: []
+intervention:
+  enabled: true
+teleop:
+  enabled: true
+safe_home_file: ../calib/safe_home.yaml

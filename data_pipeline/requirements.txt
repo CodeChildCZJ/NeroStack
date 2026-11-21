@@ -1,0 +1,34 @@
+# NERO VLA 数据采集 pipeline — Python 依赖
+# 环境:Windows 10 + conda new_machine (Python 3.10)
+#
+# 一键装(主要):
+#   pip install -r requirements.txt
+#
+# 注意:
+#   - pyAgxArm 是 AgileX 官方 SDK,需厂商私库安装,不在 PyPI
+#   - lerobot 锁死 commit (旧 API 兼容),不要升级
+#   - datasets 必须 < 3.0 (新版 Column 类型不兼容旧 lerobot)
+#   - opencv-python (含 GUI),不要装 opencv-python-headless
+
+# ── 机器人 SDK ─────────────────────────────────────────
+# pyAgxArm==1.0.0     # 厂商私库,需 wheel 单独装
+python-can>=4.0       # CAN 总线 (gs_usb / agx_cando)
+
+# ── 相机 / 图像 ─────────────────────────────────────────
+opencv-python==4.13.0.92      # 必须有 GUI,不要 headless
+numpy<2.0                     # 跟 lerobot 0.1.0 / pyAgxArm 兼容
+
+# ── 数据集 (LeRobot 格式) ──────────────────────────────
+# lerobot pin 旧 commit (API 简单,新版有 dataset v3 / Robot 抽象,我们不用)
+lerobot @ git+https://github.com/huggingface/lerobot@0cf864870cf29f4738d3ade893e6fd13fbd7cdb5
+datasets>=2.19,<3.0           # 必须 < 3.0
+huggingface_hub<0.37          # lerobot pin 旧 commit 要求
+av==17.0.1                    # PyAV (mp4 编解码,Windows wheel 自带 ffmpeg)
+torch                          # lerobot 依赖
+torchvision                    # 同上
+
+# ── 辅助 ──────────────────────────────────────────────
+h5py>=3.10            # 可选,老 hdf5 路径用 (已弃用,保留兼容)
+pandas                # parquet 读取
+tqdm                  # 进度条
+tyro                  # 命令行
