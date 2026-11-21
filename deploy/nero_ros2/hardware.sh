@@ -8,7 +8,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/runtime_python.sh"
 nero_use_runtime_python
 export ROS_LOG_DIR="${ROS_LOG_DIR:-$runtime/logs}"
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 source "$runtime/ws/install/setup.bash"
 set -u
 source "$(dirname "${BASH_SOURCE[0]}")/moveit_overlay.sh"

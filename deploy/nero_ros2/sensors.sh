@@ -8,7 +8,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/middleware.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/runtime_python.sh"
 nero_use_runtime_python
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 source "$runtime/ws/install/setup.bash"
 set -u
 config="${1:-$repo_root/deploy/nero_ros2/perception.example.yaml}"

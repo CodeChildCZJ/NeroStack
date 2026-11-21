@@ -38,7 +38,7 @@ REATTACH_INTERVAL_S = 1.0
 HINT = ("先起服务: python -m realstack cam-service (或 --set hardware.camera_source=direct 直连相机, "
         "但服务开着时直连会打不开: 相机被它独占)")
 DEPTH_HINT = ("要深度就用 orbbec_v1 环境、同一 profile、同样的 --set hardware.depth.* 重起服务: "
-              "D:\\anaconda\\envs\\orbbec_v1\\python.exe -m realstack cam-service --set hardware.depth.enabled=true "
+              "conda run -n orbbec_v1 python -m realstack cam-service --set hardware.depth.enabled=true "
               "(见 docs/orbbec_depth_design.md); 不要深度就别给 hardware.depth.enabled")
 
 

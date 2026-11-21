@@ -29,7 +29,8 @@ else
 fi
 done
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 set -u
 cd "$runtime/ws"
 colcon build --symlink-install --parallel-workers 1 \

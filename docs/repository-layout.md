@@ -26,6 +26,8 @@
 
 ROS 构建仍使用 `colcon`，Python 包使用 `pip`。通用启动脚本从 ROS 专用环境中读取已安装的 `nero_runtime` 和 `realstack`，不寻找某个临时 worktree 名称。
 
+源码位置由脚本自身确定；`NERO_ROS_RUNTIME`、`NERO_ROS_SETUP` 和 `NERO_ROS_PREFIX` 分别覆盖运行目录、ROS 环境脚本和 ROS 安装前缀。手眼与视觉契约测试直接使用当前安装的 `realstack.rpent`，不再查找另一台机器或另一个工作区。
+
 第三方版本以构建脚本中的固定提交为准，包括 pyAgxArm、agx_arm_ros 和相机驱动；厂商来源与许可证随相关资源保留。
 
 源码安装和系统环境见 `INSTALL.md`，上游来源见 `docs/vendor-references.md`，复用代码的许可说明见 `THIRD_PARTY_NOTICES.md`。
@@ -48,3 +50,5 @@ python -m pytest realstack/tests/test_collect_app.py realstack/tests/test_collec
 ```
 
 数据写入测试单独运行，避免 Windows 上既有原生视频编码组件在长测试进程中的生命周期冲突。依赖未安装的真实数据集或可选组件会明确跳过，跳过不表示已经验证。
+
+可选的上游投影兼容测试通过 `NERO_UPSTREAM_RPENT_ROOT` 接收 RPent 源码根目录；没有设置时明确跳过，不查找本机临时目录。

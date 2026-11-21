@@ -6,7 +6,8 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-86}"
 export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"
 source "$(dirname "${BASH_SOURCE[0]}")/middleware.sh"
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 source "$runtime/ws/install/setup.bash"
 set -u
 exec "$runtime/venv/bin/python" -m nero_runtime.scene_clouds "$@"

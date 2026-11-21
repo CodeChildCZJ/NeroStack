@@ -33,6 +33,10 @@ bash deploy/nero_ros2/build_sdk.sh
 
 构建脚本固定厂家依赖版本，在 `NERO_ROS_RUNTIME` 指定的目录准备专用环境；默认是用户主目录下的 `nero_ros2_runtime`。SDK 和相机驱动准备好后，再按部署需求启动服务；启动会连接配置指定的设备。
 
+ROS 安装位置也可配置：`NERO_ROS_SETUP` 指定要加载的 `setup.bash`，或用 `NERO_ROS_PREFIX` 指定其所在目录。未设置时使用标准 Humble 安装目录。构建、启动、录制和回放共用 `ros_setup.sh`；显式指定的文件不存在就报错，不回退到其他安装。MoveIt 补丁的头文件检查同样使用解析后的目录。
+
+这些配置允许移动同一套受支持的 Humble 环境；现有 MoveIt 补丁仍要求 2.5.10，并不因此支持其他 ROS/MoveIt 版本。源码、运行目录和 ROS 安装目录均可包含空格。
+
 Python wheel 提供 `realstack` 与 `nero_runtime`，ROS 包仍从 `ros2/` 源码通过 `colcon` 构建。
 
 ## 标定和配置

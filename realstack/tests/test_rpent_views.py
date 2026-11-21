@@ -180,20 +180,8 @@ def test_rgb_only_camera_without_depth_stream():
 
 
 def _codex_rpent():
-    """按文件路径加载 Codex 工作树里的 realstack.rpent（我只读，不改）；不在本机就返回 None。"""
-    import importlib.util
-    import sys
-    from pathlib import Path
-    pkg = Path("G:/VLA/new_machine/real_machine_wt_rpent/realstack/rpent")
-    if not (pkg / "capabilities.py").exists():
-        return None
-    if "rpent_codex_views" not in sys.modules:
-        spec = importlib.util.spec_from_file_location("rpent_codex_views", pkg / "__init__.py",
-                                                      submodule_search_locations=[str(pkg)])
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["rpent_codex_views"] = mod
-        spec.loader.exec_module(mod)
-    from rpent_codex_views import capabilities  # noqa: PLC0415
+    """Validate against the runtime installed from this checkout."""
+    from realstack.rpent import capabilities  # noqa: PLC0415
     return capabilities
 
 

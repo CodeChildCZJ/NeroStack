@@ -16,7 +16,8 @@ if [ "$(git -C "$vendor" rev-parse HEAD)" != "$revision" ]; then
   git -C "$vendor" checkout --detach "$revision"
 fi
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 set -u
 cd "$runtime/camera_ws"
 colcon build --symlink-install --parallel-workers 1 \

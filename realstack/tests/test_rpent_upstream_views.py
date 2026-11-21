@@ -1,5 +1,6 @@
 """realstack/perception/rpent_upstream_views.py —— CameraViewSet -> 上游 RPent YAM obs["views"][cam]（无硬件）。"""
 import importlib.util
+import os
 from pathlib import Path
 
 import numpy as np
@@ -66,7 +67,10 @@ def test_high_view_matches_upstream_schema_and_projects():
 
 
 def _upstream_projection():
-    p = Path(r"C:\Users\Lenda\AppData\Local\Temp\claude\rpent_src\RPent\robots\yam\projection.py")
+    root = os.environ.get("NERO_UPSTREAM_RPENT_ROOT")
+    if not root:
+        return None
+    p = Path(root).expanduser() / "robots/yam/projection.py"
     if not p.exists():
         return None
     spec = importlib.util.spec_from_file_location("yam_projection_upstream", p)

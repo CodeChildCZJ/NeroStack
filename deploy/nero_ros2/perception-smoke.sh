@@ -6,7 +6,8 @@ export ROS_DOMAIN_ID="${NERO_SMOKE_ROS_DOMAIN_ID:-$((100 + $$ % 100))}"
 export ROS_LOCALHOST_ONLY=1
 source "$(dirname "${BASH_SOURCE[0]}")/middleware.sh"
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 source "$runtime/ws/install/setup.bash"
 set -u
 exec "$runtime/venv/bin/python" "$repo_root/deploy/nero_ros2/perception_smoke.py" "$@"

@@ -67,7 +67,7 @@ DEFAULT_DEPTH_WH = (640, 480)
 DEFAULT_DEPTH_FPS = 30
 
 ENV_HINT = ("DaBai DCW 深度只有 OrbbecSDK v1 支持: 用 orbbec_v1 conda 环境起相机服务 "
-            "(D:\\anaconda\\envs\\orbbec_v1\\python.exe -m realstack cam-service --set hardware.depth.enabled=true), "
+            "(conda run -n orbbec_v1 python -m realstack cam-service --set hardware.depth.enabled=true), "
             "其他程序照旧在 new_machine 环境从共享内存取帧; 见 docs/orbbec_depth_design.md")
 
 DepthCallback = Callable[[np.ndarray, float, int], None]

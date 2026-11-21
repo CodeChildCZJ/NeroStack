@@ -10,7 +10,8 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-86}"
 export ROS_LOCALHOST_ONLY=1
 source "$(dirname "${BASH_SOURCE[0]}")/middleware.sh"
 set +u
-source /opt/ros/humble/setup.bash
+source "$(dirname "${BASH_SOURCE[0]}")/ros_setup.sh"
+nero_source_ros_base
 set -u
 topics=(/tf /tf_static /joint_states /feedback/joint_states /feedback/motor_status /nero/runtime /nero/feedback_evidence /nero/command_gate/state /nero/camera_calibration/state /nero/scene_clouds/state)
 for camera in cam_high cam_wrist; do

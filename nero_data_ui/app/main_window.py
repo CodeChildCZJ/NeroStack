@@ -106,7 +106,7 @@ class MainWindow(QMainWindow):
         # RecorderController 单例(全 UI 共享)
         # S4: dataset_dir 允许 None — 用户第一次按 SPACE 时 LiveView._ensure_session_chosen
         # 会弹对话框让选;_ensure_recorder 内已对 None 抛错兜底。
-        # 老代码塞 _placeholder_ds(_unused_session_<ts>) 会污染 G:/VLA/data 顶层 + 引混淆。
+        # 老代码塞 _placeholder_ds(_unused_session_<ts>) 会污染数据目录顶层 + 引混淆。
         self.recorder = recorder_controller_cls()(
             hw=self.hw,
             dataset_dir=self.state.dataset_dir,

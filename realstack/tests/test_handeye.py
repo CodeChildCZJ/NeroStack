@@ -1,8 +1,4 @@
 """realstack/perception/handeye.py —— 合成数据测求解 / 闸门 / ChArUco 检测 / 产物（无硬件）。"""
-import importlib.util
-import sys
-from pathlib import Path
-
 import cv2
 import numpy as np
 import pytest
@@ -125,14 +121,7 @@ def test_detect_returns_none_without_board():
 
 
 def _codex_calibration_module():
-    pkg = Path(r"G:\VLA\new_machine\real_machine_wt_rpent\realstack\rpent")
-    if not (pkg / "calibration.py").exists():
-        return None
-    spec = importlib.util.spec_from_file_location("rpent_codex_he", pkg / "__init__.py", submodule_search_locations=[str(pkg)])
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["rpent_codex_he"] = mod
-    spec.loader.exec_module(mod)
-    from rpent_codex_he import calibration  # noqa: PLC0415
+    from realstack.rpent import calibration  # noqa: PLC0415
     return calibration
 
 
