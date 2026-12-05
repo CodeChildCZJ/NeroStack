@@ -29,8 +29,16 @@ USAGE = """用法: python -m realstack <命令> [参数]
   zero-g   MIT + 重力前馈: 自检前馈/阻尼方向后逐档降刚度到零重力手拖 (--fake 演练)
   leader-probe  主臂 零力拖动<->受控 切换探针 (主臂镜像可行性; 每步 Enter 确认, 从臂只读)
   doctor   上机体检: CAN / 主臂模式 / 相机 / server / USB 暂停, 每项给修复指令 (--fix-leader --reset-can --port)
+  can-enum 枚举主臂/从臂 USB-CAN 通道 (只读)
+  cam-map  枚举本机摄像头并生成 cam_mapping.json (--scan | --set high=0 wrist=1)
+  fw-limits 只读查询从臂固件限位与速度表
   cam-service  常驻相机服务: 独占相机 + 预览窗口, 其他命令自动从它取帧 (--profile --no-view; 互斥, 只能起一个)
+  calib-preview 棋盘格实时检测预览 (标定前检查视野与清晰度)
+  calib-auto    自动采集手眼标定序列 (--plan-only 离线预览计划)
+  calib-chain   离线闭链手眼/内参标定解算
+  hover-check   手眼标定悬停验收 (接受 --calibration-root / NERO_CALIBRATION_ROOT)
   dagger   DAgger 采集: tag 自动编号 + 任务预设 + z 撤销接管段 + 结束问保留/丢 (dagger s1 [--task socket|block --port])
+  dagger-export 一键导出 DAgger 接管段 (跳过 z 撤销段)
   view-raw 看原始采集数据 (两路相机 + 夹爪/高度), 标坏条/裁剪; --apply [--yes] 挪到 <批次>__rejected/
 
 用 python -m realstack <命令> --help 查看各命令参数。"""
@@ -87,6 +95,30 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "doctor":
         from realstack.apps.doctor import doctor_main
         return doctor_main(rest)
+    if cmd == "can-enum":
+        from realstack.apps.can_enum import main as can_enum_main
+        return can_enum_main(rest)
+    if cmd == "cam-map":
+        from realstack.apps.cam_map import main as cam_map_main
+        return cam_map_main(rest)
+    if cmd == "fw-limits":
+        from realstack.apps.fw_limits import main as fw_limits_main
+        return int(fw_limits_main(rest) or 0)
+    if cmd == "calib-preview":
+        from realstack.apps.calib_preview import main as calib_preview_main
+        return calib_preview_main(rest)
+    if cmd == "calib-auto":
+        from realstack.apps.calib_auto import main as calib_auto_main
+        return calib_auto_main(rest)
+    if cmd == "calib-chain":
+        from realstack.apps.calib_chain import main as calib_chain_main
+        return calib_chain_main(rest)
+    if cmd == "hover-check":
+        from realstack.apps.hover_check import main as hover_check_main
+        return hover_check_main(rest)
+    if cmd == "dagger-export":
+        from realstack.apps.dagger_export import main as dagger_export_main
+        return dagger_export_main(rest)
     if cmd == "replay":
         from realstack.apps.replay import replay_main
         return replay_main(rest)

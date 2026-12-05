@@ -61,8 +61,13 @@ def write(robot, lim):
         time.sleep(0.2)
 
 
-def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "read"
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help"):
+        print("usage: python -m realstack fw-limits [read | write jN_min=DEG ... | restore <backup.json>]")
+        print("只读查询 (默认 read) 或备份后修改/恢复从臂固件关节限位与速度表。")
+        return 0
+    cmd = args[0] if args else "read"
     arm = connect()
     robot = arm.robot
     try:
@@ -71,16 +76,16 @@ def main():
         show(cur, "[fw] 当前固件限位:")
         if cmd == "read":
             (HERE / "fw_limits_read.json").write_text(json.dumps(cur, indent=2), encoding="utf-8")
-            return
+            return 0
         stamp = time.strftime("%Y%m%d_%H%M%S")
         bak = HERE / f"fw_limits_backup_{stamp}.json"
         bak.write_text(json.dumps(cur, indent=2), encoding="utf-8")
         print(f"[fw] 备份 -> {bak}")
         if cmd == "restore":
-            new = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+            new = json.loads(Path(args[1]).read_text(encoding="utf-8"))
         elif cmd == "write":
             new = json.loads(json.dumps(cur))
-            for kv in sys.argv[2:]:
+            for kv in args[1:]:
                 k, val = kv.split("=")
                 j, side = k.split("_")
                 new[j][f"{side}_rad"] = math.radians(float(val))
@@ -90,6 +95,7 @@ def main():
         write(robot, new)
         time.sleep(0.5)
         show(read_all(robot), "[fw] 回读:")
+        return 0
     finally:
         arm.release()
 

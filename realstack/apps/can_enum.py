@@ -7,15 +7,21 @@
 """
 from __future__ import annotations
 
+import argparse
 import collections
 import sys
 import time
 
 
 def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m realstack can-enum",
+        description="只读枚举 USB-CAN 通道 (按 NERO ID 段识别主臂 / 从臂)",
+    )
+    ap.add_argument("interface", nargs="?", default="agx_cando", help="python-can 接口名 (默认 agx_cando)")
+    a = ap.parse_args(argv)
     import can
-    argv = list(sys.argv[1:] if argv is None else argv)
-    iface = argv[0] if argv else "agx_cando"
+    iface = a.interface
     for ch in range(4):
         try:
             bus = can.Bus(interface=iface, channel=str(ch), bitrate=1_000_000,

@@ -68,6 +68,12 @@ def load_cam_mapping(path) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
+    except FileNotFoundError as e:
+        raise ConfigError(
+            f"找不到相机映射文件 {path}。"
+            "新机器请先运行: python -m realstack cam-map --scan 查看编号，"
+            "再用 python -m realstack cam-map --set high=0 wrist=1 生成（或设置 NERO_CAM_MAPPING_FILE）"
+        ) from e
     except (OSError, ValueError) as e:
         raise ConfigError(f"无法读取相机映射 {path}: {e}") from e
     return {str(k): int(v) for k, v in d.items()}

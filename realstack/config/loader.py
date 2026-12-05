@@ -3,6 +3,7 @@
 对标: LeRobot draccus 配置 + CLI 覆盖 / Hydra 的 key=value override。
 差异: 值按 YAML 解析; 相对路径相对 profile 文件解析; pydantic/YAML 错误统一包装为 ConfigError。
 """
+import os
 from pathlib import Path
 
 import yaml
@@ -52,6 +53,23 @@ def _apply_override(d: dict, ov: str) -> None:
     cur[parts[-1]] = val  # 未知键由 extra=forbid 拒绝
 
 
+def _env_overrides(d: dict, explicit_overrides) -> list[str]:
+    """便携环境变量覆写 (优先级低于命令行 --set, 高于 profile 默认值)。"""
+    explicit_keys = {ov.partition("=")[0].strip() for ov in explicit_overrides if "=" in ov}
+    out: list[str] = []
+    cam_map = os.environ.get("NERO_CAM_MAPPING_FILE")
+    if cam_map and "hardware.cam_mapping_file" not in explicit_keys:
+        out.append(f"hardware.cam_mapping_file={cam_map}")
+    policy_host = os.environ.get("NERO_POLICY_HOST")
+    if policy_host and "policy.host" not in explicit_keys:
+        out.append(f"policy.host={policy_host}")
+    policy_port = os.environ.get("NERO_POLICY_PORT")
+    cur_port = (d.get("policy") or {}).get("port", 0) if isinstance(d.get("policy"), dict) else 0
+    if policy_port and cur_port != 0 and "policy.port" not in explicit_keys:
+        out.append(f"policy.port={policy_port}")
+    return out
+
+
 def load_profile(name_or_path: str, overrides=()) -> Profile:
     path = _resolve_profile_path(name_or_path)
     try:
@@ -61,6 +79,8 @@ def load_profile(name_or_path: str, overrides=()) -> Profile:
         raise ConfigError(f"无法解析 profile {path}: {e}") from e
     if not isinstance(d, dict):
         raise ConfigError(f"profile {path} 顶层必须是映射")
+    for ov in _env_overrides(d, overrides):
+        _apply_override(d, ov)
     for ov in overrides:
         _apply_override(d, ov)
     base = path.resolve().parent

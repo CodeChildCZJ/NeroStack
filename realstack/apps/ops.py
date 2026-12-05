@@ -147,7 +147,9 @@ def _load(a):
 
 def probe_main(argv: list[str], arm_factory=None, camera_factory=None) -> int:
     from realstack.config.loader import load_profile
-    a = _profile_parser("realstack probe", "只读体检: 不使能, 不解抱闸, 不动臂").parse_args(argv)
+    ap = _profile_parser("realstack probe", "只读体检: 不使能, 不解抱闸, 不动臂")
+    ap.add_argument("--no-cameras", action="store_true", help="只检查机械臂与夹爪, 不打开相机")
+    a = ap.parse_args(argv)
     profile = _load(a)
     clock = MonotonicClock()
     if arm_factory is None:
@@ -161,13 +163,14 @@ def probe_main(argv: list[str], arm_factory=None, camera_factory=None) -> int:
     arm.connect_readonly()
     cams: dict = {}
     try:
-        if camera_factory is None:  # 直连 opencv 或常驻相机服务, 按 hardware.camera_source
-            from realstack.hw.cameras.factory import make_cameras
-            cams = make_cameras(profile.hardware, clock)
-        else:
-            cams = camera_factory(profile)
-        for c in cams.values():
-            c.open()
+        if not a.no_cameras:
+            if camera_factory is None:  # 直连 opencv 或常驻相机服务, 按 hardware.camera_source
+                from realstack.hw.cameras.factory import make_cameras
+                cams = make_cameras(profile.hardware, clock)
+            else:
+                cams = camera_factory(profile)
+            for c in cams.values():
+                c.open()
         return probe_report(profile, arm, cams, Path(profile.logging.root) / "_probe")
     finally:
         for c in cams.values():
