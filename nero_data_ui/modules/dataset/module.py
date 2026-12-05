@@ -48,19 +48,21 @@ class DatasetModule(QWidget):
                 break
 
     def on_enter(self):
-        # 进 tab 时:browser.dataset_dir 还没设 → 从 AppState 当前 dataset_dir
-        # 默认打开(用户最常见想看的就是当前正在录的 dataset)
-        if self.browser.dataset_dir is None:
-            try:
-                from nero_data_ui.app.state import get_app_state
-                ds = get_app_state().dataset_dir
-                if ds is not None:
-                    self.browser.dataset_dir = ds
-            except Exception as e:
-                print(f"[DatasetModule on_enter default ds] {e!r}")
+        # 进数据集模块时默认同步当前 AppState.dataset_dir，立刻能看刚采完的目录
+        try:
+            from nero_data_ui.app.state import get_app_state
+            ds = get_app_state().dataset_dir
+            if ds is not None and self.browser.dataset_dir is None:
+                self.browser.dataset_dir = ds
+            elif ds is not None and ds != getattr(self, "_last_synced_ds", None):
+                self.browser.dataset_dir = ds
+            self._last_synced_ds = ds
+        except Exception as e:
+            print(f"[DatasetModule on_enter default ds] {e!r}")
         if self.browser.dataset_dir is not None:
             self.browser._refresh()
-            self.stats.set_dataset_dir(self.browser.dataset_dir)
+            if self.tabs.currentWidget() is self.stats:
+                self.stats.set_dataset_dir(self.browser.dataset_dir)
 
     def on_leave(self):
         # 停 replay 播放(释放资源)

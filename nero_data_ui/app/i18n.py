@@ -29,33 +29,34 @@ _DICT_ZH = {
     "module.tools": "工具",
 
     # ── 左下角硬件按钮 + 状态 ──
-    "hw.connect": "🔌 连接",
-    "hw.reconnect": "🔁 重连",
-    "hw.disconnect": "⏏ 断开",
+    "hw.connect": "连接硬件",
+    "hw.reconnect": "重连",
+    "hw.disconnect": "断开",
     "hw.state.connected": "已连接",
     "hw.state.connecting": "连接中...",
-    "hw.state.disconnected": "已断开",
-    "hw.state.error": "错误",
-    "hw.state.probing": "正在探测 USB-CAN...",
+    "hw.state.disconnected": "未连接",
+    "hw.state.error": "连接异常",
+    "hw.state.probing": "探测 USB-CAN...",
     "hw.action.connecting": "正在连接...",
     "hw.action.reconnecting": "正在重连...",
     "hw.action.disconnecting": "正在断开...",
 
-    # ── 录制 3 按钮 ──
-    "rec.start": "● START  [SPACE]",
-    "rec.pause": "⏸ PAUSE  [SPACE]",
-    "rec.resume": "▶ RESUME  [SPACE]",
-    "rec.saving": "💾 SAVING...",
-    "rec.save": "💾 SAVE  [S]",
-    "rec.save_retry": "⚠ SAVE (RETRY)  [S]",
-    "rec.discard": "🗑 DISCARD  [BKSP]",
+    # ── 录制按钮 ──
+    "rec.start": "● 开始录制  [SPACE]",
+    "rec.stop_save": "■ 停止并保存  [SPACE]",
+    "rec.pause": "⏸ 暂停  [SPACE]",
+    "rec.resume": "▶ 继续录制  [SPACE]",
+    "rec.saving": "正在保存...",
+    "rec.save": "保存  [S]",
+    "rec.save_retry": "重试保存  [S]",
+    "rec.discard": "丢弃  [BKSP]",
 
     # ── 录制状态徽章 ──
-    "rec.badge.idle": "[IDLE]",
-    "rec.badge.recording": "● REC",
-    "rec.badge.paused": "⏸ PAUSED",
-    "rec.badge.saving": "💾 SAVING",
-    "rec.badge.failed": "⚠ FAILED",
+    "rec.badge.idle": "待机",
+    "rec.badge.recording": "● 录制中",
+    "rec.badge.paused": "⏸ 已暂停",
+    "rec.badge.saving": "保存中",
+    "rec.badge.failed": "⚠ 保存失败",
 
     # ── header 字段 ──
     "header.task": "任务",
@@ -65,7 +66,7 @@ _DICT_ZH = {
     "header.last_save_none": "上次保存: -",
     "header.last_save_ago": "上次保存: {n}s 前",
     "header.no_episode": "尚无 episode",
-    "header.keys_hint": "[SPACE]录制 [S]保存 [BKSP]丢弃 [ESC]退出",
+    "header.keys_hint": "[SPACE] 开始/停止保存  ·  [BKSP] 丢弃  ·  [H/G] 停住/恢复  ·  [ESC] 退出",
 
     # ── 状态栏 lamp ──
     "lamp.can": "CAN",

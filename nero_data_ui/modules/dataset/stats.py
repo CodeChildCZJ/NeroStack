@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
 
 from nero_data_ui.controllers.dataset_service import DatasetService, EpisodeInfo
 from nero_data_ui.app.paths import DATA_ROOT, ensure_data_root
+from nero_data_ui.app.theme import COLORS
 
 
 def _fmt_duration(secs: float) -> str:
@@ -55,12 +56,12 @@ def _histogram(values, edges):
 
 def _make_bar_plot(title: str, labels, counts):
     plot = pg.PlotWidget(title=title)
-    plot.setBackground("#1e1e1e")
-    plot.getAxis("left").setTextPen("#d4d4d4")
-    plot.getAxis("bottom").setTextPen("#d4d4d4")
+    plot.setBackground(COLORS["plot_bg"])
+    plot.getAxis("left").setTextPen(COLORS["plot_axis"])
+    plot.getAxis("bottom").setTextPen(COLORS["plot_axis"])
     plot.setMaximumHeight(180)
     xs = list(range(len(counts)))
-    bar = pg.BarGraphItem(x=xs, height=counts, width=0.7, brush="#4ea8de")
+    bar = pg.BarGraphItem(x=xs, height=counts, width=0.7, brush=COLORS["plot_bar"])
     plot.addItem(bar)
     ax = plot.getAxis("bottom")
     ax.setTicks([list(zip(xs, labels))])

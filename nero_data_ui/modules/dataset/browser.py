@@ -54,34 +54,45 @@ class DatasetBrowserTab(QWidget):
         self.episodes: list[EpisodeInfo] = []
 
         # 顶部 header
-        self.header_label = QLabel("Dataset: (not selected)")
-        self.summary_label = QLabel("Summary: -")
-        btn_open = QPushButton("📂 打开")
-        btn_refresh = QPushButton("🔄 刷新")
+        self.header_label = QLabel("未选择数据集")
+        self.header_label.setStyleSheet("font-size: 14px; font-weight: 600;")
+        self.format_badge = QLabel("")
+        self.format_badge.setObjectName("pillBadge")
+        self.format_badge.setVisible(False)
+        self.summary_label = QLabel("摘要: -")
+        self.summary_label.setObjectName("mutedText")
+        btn_open = QPushButton("打开目录")
+        btn_refresh = QPushButton("刷新")
+        for b in (btn_open, btn_refresh):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_open.clicked.connect(self._on_open)
         btn_refresh.clicked.connect(self._refresh)
         top_row = QHBoxLayout()
         top_row.addWidget(self.header_label, 1)
+        top_row.addWidget(self.format_badge)
         top_row.addWidget(btn_open)
         top_row.addWidget(btn_refresh)
 
         # 左 episode 列表
         self.list_widget = QListWidget()
-        self.list_widget.setMinimumWidth(220)
+        self.list_widget.setObjectName("episodeList")
+        self.list_widget.setMinimumWidth(230)
         self.list_widget.currentRowChanged.connect(self._on_select)
 
         # 右 detail + replay
         right = QWidget()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(10, 0, 0, 0)
 
-        self.detail_alias_label = QLabel("(no episode selected)")
-        self.detail_alias_label.setStyleSheet("font-size: 13px; font-weight: bold;")
+        self.detail_alias_label = QLabel("请选择一条 episode")
+        self.detail_alias_label.setStyleSheet("font-size: 14px; font-weight: 600;")
         self.detail_meta_label = QLabel("")
-        self.detail_meta_label.setStyleSheet("color: #aaa;")
-        btn_rename = QPushButton("✏ 改名")
-        btn_delete = QPushButton("🗑 删除")
-        btn_fullscreen = QPushButton("▶ 全屏")
+        self.detail_meta_label.setObjectName("mutedText")
+        btn_rename = QPushButton("改名")
+        btn_delete = QPushButton("删除")
+        btn_fullscreen = QPushButton("全屏回放")
+        for b in (btn_rename, btn_delete, btn_fullscreen):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_rename.clicked.connect(self._on_rename)
         btn_delete.clicked.connect(self._on_delete)
         btn_fullscreen.clicked.connect(self._on_fullscreen)
@@ -113,7 +124,11 @@ class DatasetBrowserTab(QWidget):
 
     def _on_open(self):
         ensure_data_root()
-        d = QFileDialog.getExistingDirectory(self, "选择 LeRobot dataset 目录", str(DATA_ROOT))
+        raw_root = DATA_ROOT / "raw"
+        start_dir = self.dataset_dir if (self.dataset_dir and self.dataset_dir.exists()) else (
+            raw_root if raw_root.exists() else DATA_ROOT
+        )
+        d = QFileDialog.getExistingDirectory(self, "选择数据集目录 (B 格式或 LeRobot)", str(start_dir))
         if not d:
             return
         self.dataset_dir = Path(d)
@@ -122,13 +137,14 @@ class DatasetBrowserTab(QWidget):
     def _refresh(self):
         if self.dataset_dir is None:
             return
+        fmt = self.service.detect_format(self.dataset_dir)
         try:
             self.episodes = self.service.list_episodes(self.dataset_dir)
             summary = self.service.get_summary(self.dataset_dir)
         except DatasetRewriteLockedError as e:
             self.episodes = []
             self.list_widget.clear()
-            self.header_label.setText(f"Dataset: {self.dataset_dir.name}  ⚠️ 上次删除未完成")
+            self.header_label.setText(f"Dataset: {self.dataset_dir.name}  ⚠ 上次删除未完成")
             self.summary_label.setText("Summary: — (lock 未释放)")
             QMessageBox.critical(
                 self, "Dataset 删除未完成",
@@ -136,21 +152,31 @@ class DatasetBrowserTab(QWidget):
                 f".rewriting.lock 文件再重新打开."
             )
             return
-        self.header_label.setText(f"Dataset: {self.dataset_dir.name}")
+        self.header_label.setText(str(self.dataset_dir.name))
+        self.header_label.setToolTip(str(self.dataset_dir))
+        fmt_label = {"agilex_raw8": "B 格式 · agilex_raw8", "lerobot": "LeRobot"}.get(fmt, "空目录")
+        self.format_badge.setText(fmt_label)
+        self.format_badge.setVisible(True)
         self.summary_label.setText(
-            f"Summary: {summary['n_episodes']} ep  "
-            f"{summary['n_ok']} ✅  {summary['n_warning']} ⚠️  {summary['n_bad']} ❌  "
-            f"total {summary['total_duration_s']:.1f}s"
+            f"共 {summary['n_episodes']} 条  ·  正常 {summary['n_ok']}  ·  "
+            f"告警 {summary['n_warning']}  ·  异常 {summary['n_bad']}  ·  "
+            f"总时长 {summary['total_duration_s']:.1f}s"
         )
-        # 重画列表
         self.list_widget.clear()
         for ep in self.episodes:
             dot = _STATUS_DOT.get(ep.status, "⚫")
-            item = QListWidgetItem(f"{dot}  {ep.alias}  {ep.duration:.1f}s")
+            item = QListWidgetItem(f"{dot}  {ep.alias}   {ep.duration:.1f}s")
             item.setData(Qt.ItemDataRole.UserRole, ep.ep_idx)
             self.list_widget.addItem(item)
         if self.episodes:
             self.list_widget.setCurrentRow(0)
+        else:
+            self.detail_alias_label.setText("暂无 episode")
+            self.detail_meta_label.setText("该目录下还没有已保存的录制数据")
+            self.replay.stop()
+            self.replay._release()
+            self.replay.cam_wrist.clear_preview("暂无画面")
+            self.replay.cam_high.clear_preview("暂无画面")
 
     def _current_episode(self) -> EpisodeInfo | None:
         row = self.list_widget.currentRow()
@@ -165,13 +191,18 @@ class DatasetBrowserTab(QWidget):
             self.detail_meta_label.setText("")
             return
         self.detail_alias_label.setText(ep.alias)
-        self.detail_meta_label.setText(
-            f"LeRobot ep#{ep.ep_idx}  task: {ep.task}\n"
-            f"{ep.n_frames} frames  {ep.duration:.1f}s  fps {ep.actual_fps:.1f}  "
-            f"L-F diff mean {ep.qpos_action_diff_mean:.2f}°"
-            + (f"   ⚠️ {' '.join(ep.issues)}" if ep.issues else "")
+        fmt_tag = "B 格式" if ep.format == "agilex_raw8" else "LeRobot"
+        diff_part = (
+            f"  ·  主从均值差 {ep.qpos_action_diff_mean:.2f}°"
+            if (ep.format != "agilex_raw8" or ep.qpos_action_diff_mean > 0.0)
+            else ""
         )
-        self.replay.load_episode(ep.parquet_path, ep.mp4_wrist_path, ep.mp4_high_path)
+        self.detail_meta_label.setText(
+            f"{fmt_tag} ep#{ep.ep_idx}  ·  任务: {ep.task}\n"
+            f"{ep.n_frames} 帧  ·  {ep.duration:.1f}s  ·  {ep.actual_fps:.1f} fps{diff_part}"
+            + (f"   ⚠ {' '.join(ep.issues)}" if ep.issues else "")
+        )
+        self.replay.load_episode_info(ep)
 
     def _on_rename(self):
         ep = self._current_episode()
@@ -204,28 +235,29 @@ class DatasetBrowserTab(QWidget):
                 "recorder 正在使用此 dataset(非 IDLE 状态)。\n请先 SAVE 或 DISCARD 当前 episode 再删除。",
             )
             return
-        ans = QMessageBox.question(
-            self, "确认删除",
-            f"确定真删除 {ep.alias} (LeRobot ep#{ep.ep_idx})?\n"
-            f"会删除 parquet + mp4 + alias,后续 episode 会重新 index(无法 undo).\n"
-            f"meta/episodes.jsonl / meta/info.json / meta/episodes_stats.jsonl 同步更新.\n"
-            f"删完后若已生成 stats.json,需重新 finalize 才能训练.",
-        )
+        if ep.format == "agilex_raw8":
+            confirm_text = (
+                f"确定永久删除 {ep.alias} (episode_{ep.ep_idx})?\n\n"
+                f"会直接删除 episode_{ep.ep_idx}/ 目录并从 realstack_episodes.jsonl 移除记录（不可恢复）。"
+            )
+            progress_msg = f"正在删除 episode_{ep.ep_idx}..."
+        else:
+            following = max(0, len(self.episodes) - 1 - self.list_widget.currentRow())
+            confirm_text = (
+                f"确定真删除 {ep.alias} (LeRobot ep#{ep.ep_idx})?\n"
+                f"会删除 parquet + mp4 + alias，后续 episode 会重新 index（不可恢复）。"
+            )
+            progress_msg = f"正在删除 ep#{ep.ep_idx} 并重写后续 {following} 条 ep 的 index..."
+        ans = QMessageBox.question(self, "确认删除", confirm_text)
         if ans != QMessageBox.StandardButton.Yes:
             return
-        # 释放 ReplayWidget 持有的 cv2.VideoCapture 句柄,否则 Windows
-        # 上 mp4 unlink 会 PermissionError(B4 fix).
         try:
             self.replay.stop()
             self.replay._release()
         except Exception:
             pass
 
-        # 后台 QThread 执行真删 + 重写 meta(可能涉及多文件 IO,UI 不能阻塞)
-        total = len(self.episodes)
-        following = max(0, total - 1 - self.list_widget.currentRow())
-        msg = f"正在删除 ep#{ep.ep_idx} 并重写后续 {following} 条 ep 的 index..."
-        dlg = QProgressDialog(msg, "", 0, 0, self)
+        dlg = QProgressDialog(progress_msg, "", 0, 0, self)
         dlg.setWindowTitle("删除 episode")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setCancelButton(None)  # 中途取消会留半个 dataset,禁用
@@ -291,6 +323,6 @@ class DatasetBrowserTab(QWidget):
         dlg.resize(1280, 800)
         layout = QVBoxLayout(dlg)
         w = ReplayWidget()
-        w.load_episode(ep.parquet_path, ep.mp4_wrist_path, ep.mp4_high_path)
+        w.load_episode_info(ep)
         layout.addWidget(w)
         dlg.exec()

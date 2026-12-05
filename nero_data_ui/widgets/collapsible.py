@@ -1,32 +1,22 @@
 # nero_data_ui/widgets/collapsible.py
-"""可折叠面板:▼/▶ 标题 + 内容."""
+"""Theme-aware collapsible section with non-focus-stealing header button."""
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QToolButton, QFrame
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QToolButton, QFrame, QSizePolicy
 
 
 class CollapsibleSection(QWidget):
     def __init__(self, title: str, expanded: bool = False):
         super().__init__()
         self.toggle = QToolButton(text=f"  {title}")
+        self.toggle.setObjectName("collapsibleToggle")
         self.toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.toggle.setCheckable(True)
         self.toggle.setChecked(expanded)
-        # 加大、加深、加边框,在深色主题下清晰可见
-        self.toggle.setStyleSheet(
-            "QToolButton {"
-            "  background-color: #2d2d30;"
-            "  color: #d4d4d4;"
-            "  border: 1px solid #444;"
-            "  padding: 6px 10px;"
-            "  text-align: left;"
-            "  font-weight: bold;"
-            "  font-size: 13px;"
-            "}"
-            "QToolButton:hover { background-color: #094771; }"
-            "QToolButton:checked { background-color: #094771; color: white; }"
-        )
+        self.toggle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         self.content = QFrame()
+        self.content.setObjectName("collapsibleContent")
         self.content.setVisible(expanded)
         self._update_arrow(expanded)
 

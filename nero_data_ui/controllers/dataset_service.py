@@ -12,6 +12,7 @@ episode_index/index 列改写 + meta/episodes.jsonl + meta/episodes_stats.jsonl
 """
 import json
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,7 +25,7 @@ import pandas as pd
 
 @dataclass
 class EpisodeInfo:
-    ep_idx: int                     # LeRobot 内部硬编码 0/1/2
+    ep_idx: int                     # episode index (LeRobot 或 B 格式 episode_<i>)
     alias: str                      # 用户友好名
     task: str
     n_frames: int
@@ -37,6 +38,9 @@ class EpisodeInfo:
     parquet_path: Optional[Path] = None
     mp4_wrist_path: Optional[Path] = None
     mp4_high_path: Optional[Path] = None
+    format: str = "lerobot"         # 'lerobot' | 'agilex_raw8'
+    episode_dir: Optional[Path] = None
+    is_orphan: bool = False
 
 
 def _slugify(s: str, max_len: int = 20) -> str:
@@ -53,12 +57,26 @@ def _classify(issues: list) -> str:
     """根据 issues 判定 status."""
     if not issues:
         return "ok"
-    bad_keys = ("TOO_SHORT", "MISSING", "MISSING_PARQUET")
+    bad_keys = ("TOO_SHORT", "MISSING", "MISSING_PARQUET", "ORPHAN")
     for it in issues:
         for k in bad_keys:
             if k in it:
                 return "bad"
     return "warning"
+
+
+def _sorted_ts_files(directory: Path, suffix: str) -> list[tuple[float, Path]]:
+    if not directory.is_dir():
+        return []
+    out: list[tuple[float, Path]] = []
+    for p in directory.iterdir():
+        if p.is_file() and p.suffix.lower() == suffix:
+            try:
+                out.append((float(p.stem), p))
+            except ValueError:
+                continue
+    out.sort(key=lambda x: x[0])
+    return out
 
 
 # 重写未完成时留在 dataset 根目录的 lock 文件名
@@ -213,6 +231,159 @@ class DatasetService:
         """同 audit_dataset.audit_episode 的语义(fps/diff/duration/issues)."""
         return self._audit_one_fallback(dataset_dir, ep_idx)
 
+    # ---- 格式检测 & B 格式 (agilex_raw8) 支持 ----
+
+    def detect_format(self, dataset_dir: Path) -> str:
+        """返回 'lerobot' | 'agilex_raw8' | 'empty'."""
+        ds = Path(dataset_dir)
+        if not ds.exists():
+            return "empty"
+        if (ds / "meta" / "info.json").exists() or (ds / "meta" / "episodes.jsonl").exists():
+            return "lerobot"
+        if (ds / "realstack_episodes.jsonl").exists():
+            return "agilex_raw8"
+        for d in ds.glob("episode_*"):
+            if d.is_dir() and d.name.split("_")[-1].isdigit():
+                return "agilex_raw8"
+        return "empty"
+
+    def _read_raw_sidecar(self, dataset_dir: Path) -> dict[int, dict]:
+        p = Path(dataset_dir) / "realstack_episodes.jsonl"
+        if not p.exists():
+            return {}
+        out: dict[int, dict] = {}
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+                out[int(rec["episode_index"])] = rec
+            except Exception:
+                continue
+        return out
+
+    def _audit_raw_episode(self, ep_dir: Path, sidecar: Optional[dict]) -> dict:
+        counts = sidecar.get("counts", {}) if isinstance(sidecar, dict) else {}
+        meta = sidecar.get("meta", {}) if isinstance(sidecar, dict) else {}
+
+        n_high = int(counts.get("cam_high", 0) or 0)
+        n_wrist = int(counts.get("cam_wrist", 0) or 0)
+        n_frames = n_high or n_wrist or int(counts.get("puppet", 0) or 0)
+
+        duration = 0.0
+        tb, te = meta.get("t_begin"), meta.get("t_end")
+        if isinstance(tb, (int, float)) and isinstance(te, (int, float)) and te > tb:
+            duration = float(te - tb)
+
+        # 仅在缺少 sidecar 统计时才扫目录（如孤儿 episode），保证 60+ 条数据集秒开
+        if sidecar is None or n_frames == 0 or duration <= 0.0:
+            high_files = _sorted_ts_files(ep_dir / "camera" / "color" / "cam_high", ".jpg")
+            wrist_files = _sorted_ts_files(ep_dir / "camera" / "color" / "cam_wrist", ".jpg")
+            puppet_files = _sorted_ts_files(ep_dir / "arm" / "jointState" / "puppet", ".json")
+            n_high = len(high_files)
+            n_wrist = len(wrist_files)
+            primary = high_files or wrist_files or puppet_files
+            if n_frames == 0:
+                n_frames = len(primary)
+            if duration <= 0.0 and len(primary) > 1:
+                duration = max(0.0, float(primary[-1][0] - primary[0][0]))
+
+        actual_fps = ((n_frames - 1) / duration) if (n_frames > 1 and duration > 0.0) else 0.0
+        diff_mean = diff_max = 0.0
+
+        issues = []
+        if sidecar is None:
+            issues.append("ORPHAN")
+        if n_high == 0 and n_wrist == 0:
+            issues.append("MISSING_IMAGES")
+        if actual_fps > 0 and actual_fps < 20:
+            issues.append(f"LOW_FPS={actual_fps:.1f}")
+        if duration < 3.0:
+            issues.append(f"TOO_SHORT={duration:.1f}s")
+        if duration > 90.0:
+            issues.append(f"TOO_LONG={duration:.1f}s")
+
+        return {
+            "T": n_frames,
+            "duration": duration,
+            "actual_fps": actual_fps,
+            "qpos_action_diff_mean": diff_mean,
+            "qpos_action_diff_max": diff_max,
+            "issues": issues,
+        }
+
+    def _list_raw_episodes(self, ds: Path) -> list:
+        sidecars = self._read_raw_sidecar(ds)
+        aliases = self._load_aliases(ds)
+        new_aliases = dict(aliases)
+
+        ep_dirs: list[tuple[int, Path]] = []
+        for d in ds.glob("episode_*"):
+            suf = d.name.split("_")[-1]
+            if d.is_dir() and suf.isdigit():
+                ep_dirs.append((int(suf), d))
+        ep_dirs.sort(key=lambda x: x[0])
+
+        result = []
+        for ep_idx, ep_dir in ep_dirs:
+            sc = sidecars.get(ep_idx)
+            meta = sc.get("meta", {}) if isinstance(sc, dict) else {}
+            task = str(meta.get("task") or "") if isinstance(meta, dict) else ""
+            r = self._audit_raw_episode(ep_dir, sc)
+            issues = list(r["issues"])
+            status = _classify(issues)
+
+            if str(ep_idx) not in new_aliases:
+                new_aliases[str(ep_idx)] = f"episode_{ep_idx:03d}"
+            alias = new_aliases.get(str(ep_idx), f"episode_{ep_idx:03d}")
+
+            result.append(EpisodeInfo(
+                ep_idx=ep_idx,
+                alias=alias,
+                task=task or "(未填任务)",
+                n_frames=int(r["T"]),
+                duration=float(r["duration"]),
+                actual_fps=float(r["actual_fps"]),
+                qpos_action_diff_mean=float(r["qpos_action_diff_mean"]),
+                qpos_action_diff_max=float(r["qpos_action_diff_max"]),
+                issues=issues,
+                status=status,
+                format="agilex_raw8",
+                episode_dir=ep_dir,
+                is_orphan=(sc is None),
+            ))
+
+        if new_aliases != aliases:
+            self._save_aliases(ds, new_aliases)
+        return result
+
+    def _delete_raw_episode(self, ds: Path, ep_idx: int) -> None:
+        ep_dir = ds / f"episode_{int(ep_idx)}"
+        if not ep_dir.exists():
+            raise ValueError(f"episode_{ep_idx} 不存在于 {ds}")
+        shutil.rmtree(ep_dir)
+
+        sidecar_path = ds / "realstack_episodes.jsonl"
+        if sidecar_path.exists():
+            kept = []
+            for line in sidecar_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                    if int(rec.get("episode_index", -1)) == int(ep_idx):
+                        continue
+                except Exception:
+                    pass
+                kept.append(s)
+            sidecar_path.write_text(("\n".join(kept) + ("\n" if kept else "")), encoding="utf-8")
+
+        aliases = self._load_aliases(ds)
+        if aliases.pop(str(ep_idx), None) is not None:
+            self._save_aliases(ds, aliases)
+
     # ---- 公共 API ----
 
     def list_episodes(self, dataset_dir: Path) -> list:
@@ -229,6 +400,9 @@ class DatasetService:
                 f"锁文件内容:\n{content}\n"
                 f"请手动检查 dataset 一致性后删除该锁文件,或从备份恢复."
             )
+
+        if self.detect_format(ds) == "agilex_raw8":
+            return self._list_raw_episodes(ds)
 
         eps_meta = self._read_episodes_meta(ds)
         aliases = self._load_aliases(ds)
@@ -429,6 +603,10 @@ class DatasetService:
                 f"dataset 上次删除/重写未完成,锁文件存在: {lock}.\n"
                 f"请先手动检查并删除该锁文件."
             )
+
+        if self.detect_format(ds) == "agilex_raw8":
+            self._delete_raw_episode(ds, ep_idx)
+            return
 
         # 读 meta
         info = self._read_info(ds)

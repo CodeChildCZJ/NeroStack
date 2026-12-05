@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Optional
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
-    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QSplitter,
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QSplitter, QFrame,
     QListWidget, QListWidgetItem, QStackedWidget, QLabel, QStatusBar,
-    QPushButton, QApplication,
+    QPushButton, QApplication, QProgressBar, QLineEdit, QTextEdit,
+    QPlainTextEdit, QAbstractSpinBox, QComboBox,
 )
 from nero_data_ui.app.state import get_app_state
 from nero_data_ui.app.theme import apply_theme, COLORS
@@ -131,14 +132,33 @@ class MainWindow(QMainWindow):
 
         # ── 主分割 ─────────────────────────────────
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(1)
 
-        # 左:侧边栏(QListWidget + 底部硬件状态)
+        # 左: 侧边栏 (标题 + 导航 + 硬件卡片 + 遥操安全卡片)
         sidebar = QWidget()
+        sidebar.setObjectName("sidebarContainer")
+        sidebar.setFixedWidth(236)
         sb_layout = QVBoxLayout(sidebar)
-        sb_layout.setContentsMargins(0, 0, 0, 0)
+        sb_layout.setContentsMargins(12, 14, 12, 12)
+        sb_layout.setSpacing(10)
+
+        brand_box = QVBoxLayout()
+        brand_box.setContentsMargins(4, 0, 4, 4)
+        brand_box.setSpacing(2)
+        lbl_brand = QLabel(tr("window.title", "NERO 数据采集器"))
+        lbl_brand.setObjectName("brandTitle")
+        _mode_sub = "软件遥操 · " + (
+            "B 格式" if getattr(self.recorder, "writer_name", "") == "agilex_raw8" else "LeRobot"
+        ) if self._is_software_teleop() else "固件联动 · LeRobot"
+        lbl_sub = QLabel(_mode_sub)
+        lbl_sub.setObjectName("brandSub")
+        brand_box.addWidget(lbl_brand)
+        brand_box.addWidget(lbl_sub)
+        sb_layout.addLayout(brand_box)
 
         self.sidebar_list = QListWidget()
-        self.sidebar_list.setFixedWidth(180)
+        self.sidebar_list.setObjectName("sidebarNav")
+        self.sidebar_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         for key, default in (
             ("module.capture", "Capture"),
             ("module.dataset", "Dataset"),
@@ -147,26 +167,55 @@ class MainWindow(QMainWindow):
             QListWidgetItem(tr(key, default), self.sidebar_list)
         self.sidebar_list.setCurrentRow(0)
         self.sidebar_list.currentRowChanged.connect(self._on_sidebar_changed)
+        sb_layout.addWidget(self.sidebar_list, 1)
 
-        # 底部硬件状态区 (B1: 真实化)
-        # 状态 label + 3 按钮:连接 / 重连 / 断开
+        # 底部硬件连接卡片
+        hw_card = QFrame()
+        hw_card.setObjectName("sidebarCard")
+        hw_lay = QVBoxLayout(hw_card)
+        hw_lay.setContentsMargins(10, 10, 10, 10)
+        hw_lay.setSpacing(8)
+
         self.hw_status_label = QLabel()
         self.hw_status_label.setTextFormat(Qt.TextFormat.RichText)
-        self.hw_err_label = QLabel("")
-        self.hw_err_label.setStyleSheet("color: #888; font-size: 10px;")
-        self.hw_err_label.setWordWrap(True)
+        self.hw_status_label.setWordWrap(True)
 
-        hw_btn_row = QHBoxLayout()
-        hw_btn_row.setContentsMargins(0, 0, 0, 0)
-        self.hw_connect_btn = QPushButton(tr("hw.connect", "🔌 Connect"))
-        self.hw_reconnect_btn = QPushButton(tr("hw.reconnect", "🔁 Reconnect"))
-        self.hw_disconnect_btn = QPushButton(tr("hw.disconnect", "⏏ Disconnect"))
+        self.hw_busy_bar = QProgressBar()
+        self.hw_busy_bar.setRange(0, 0)
+        self.hw_busy_bar.setFixedHeight(3)
+        self.hw_busy_bar.setTextVisible(False)
+        self.hw_busy_bar.setVisible(False)
+
+        self.hw_err_label = QLabel("")
+        self.hw_err_label.setObjectName("mutedText")
+        self.hw_err_label.setWordWrap(True)
+        self.hw_err_label.setVisible(False)
+
+        self.hw_connect_btn = QPushButton(tr("hw.connect", "连接硬件"))
+        self.hw_connect_btn.setObjectName("primaryBtn")
+        self.hw_connect_btn.setMinimumHeight(34)
+        self.hw_reconnect_btn = QPushButton(tr("hw.reconnect", "重连"))
+        self.hw_disconnect_btn = QPushButton(tr("hw.disconnect", "断开"))
         for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
-            b.setMinimumHeight(24)
-            hw_btn_row.addWidget(b)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for b in (self.hw_reconnect_btn, self.hw_disconnect_btn):
+            b.setMinimumHeight(30)
+
+        hw_sub_row = QHBoxLayout()
+        hw_sub_row.setContentsMargins(0, 0, 0, 0)
+        hw_sub_row.setSpacing(6)
+        hw_sub_row.addWidget(self.hw_reconnect_btn, 1)
+        hw_sub_row.addWidget(self.hw_disconnect_btn, 1)
+
         self.hw_connect_btn.clicked.connect(lambda: self._hw_action("connect"))
         self.hw_reconnect_btn.clicked.connect(lambda: self._hw_action("reconnect"))
         self.hw_disconnect_btn.clicked.connect(lambda: self._hw_action("disconnect"))
+
+        hw_lay.addWidget(self.hw_status_label)
+        hw_lay.addWidget(self.hw_busy_bar)
+        hw_lay.addWidget(self.hw_err_label)
+        hw_lay.addWidget(self.hw_connect_btn)
+        hw_lay.addLayout(hw_sub_row)
 
         # 跟踪进行中的 hw 操作线程 (QThread)
         self._hw_thread: _HwConnectThread | None = None
@@ -175,11 +224,8 @@ class MainWindow(QMainWindow):
         self.hw.state_changed.connect(self._on_hw_state_changed)
         self.hw.error_occurred.connect(self._on_hw_error_occurred)
 
-        sb_layout.addWidget(self.sidebar_list, 1)
-        sb_layout.addWidget(self.hw_status_label)
-        sb_layout.addWidget(self.hw_err_label)
-        sb_layout.addLayout(hw_btn_row)
-        # 2026-11-10: realstack software_teleop — 从臂被使能并跟随主臂: 醒目状态 + HOLD / 恢复 / 清故障
+        sb_layout.addWidget(hw_card)
+        # software_teleop: 遥操安全控制卡片 (HOLD / 恢复 / 清故障)
         self._build_teleop_panel(sb_layout)
 
         # 立即根据当前 hw 状态刷一次按钮 + label
@@ -222,34 +268,35 @@ class MainWindow(QMainWindow):
 
         # ── StatusBar ───────────────────────────────
         bar = QStatusBar()
+        bar.setSizeGripEnabled(False)
         self.setStatusBar(bar)
 
-        # B2: 4 lamp 真实化 — 用富文本 span 染色 (emoji 在 Windows 上色彩不一致)
-        # 拆成 4 个 QLabel,方便单独更新
         self.lamp_can = QLabel()
         self.lamp_wrist = QLabel()
         self.lamp_high = QLabel()
         self.lamp_ms = QLabel()
         for lbl in (self.lamp_can, self.lamp_wrist, self.lamp_high, self.lamp_ms):
             lbl.setTextFormat(Qt.TextFormat.RichText)
-            lbl.setStyleSheet("padding: 0 6px;")
+            lbl.setStyleSheet("padding: 0 8px;")
 
         lamp_box = QWidget()
         lamp_lay = QHBoxLayout(lamp_box)
-        lamp_lay.setContentsMargins(0, 0, 0, 0)
-        lamp_lay.setSpacing(0)
+        lamp_lay.setContentsMargins(6, 0, 0, 0)
+        lamp_lay.setSpacing(2)
         for lbl in (self.lamp_can, self.lamp_wrist, self.lamp_high, self.lamp_ms):
             lamp_lay.addWidget(lbl)
         lamp_lay.addStretch(1)
 
-        # B3: Task/Dataset 真实化
+        # 保留 task_label 属性用于状态栏简洁显示（不与主界面重复挤占）
         self.task_label = QLabel()
         self.task_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.task_label.setVisible(False)
 
         self.keys_label = QLabel(tr("header.keys_hint",
-                                    "[SPACE]rec [S]save [BKSP]discard [ESC]quit"))
+                                    "[SPACE] 开始/停止保存  ·  [BKSP] 丢弃  ·  [H/G] 停住/恢复  ·  [ESC] 退出"))
+        self.keys_label.setObjectName("mutedText")
+        self.keys_label.setStyleSheet("padding-right: 10px;")
         bar.addWidget(lamp_box, 1)
-        bar.addWidget(self.task_label, 2)
         bar.addPermanentWidget(self.keys_label)
 
         # 初始化 lamp 显示 (未连接)
@@ -296,7 +343,7 @@ class MainWindow(QMainWindow):
         # 但启动后 500ms 尝试一次 auto connect:能连上就连(常见正常场景),
         # 连不上(USB-CAN 句柄残留 / 没插)就静默,状态显示"已断开",
         # UI 完全可用(浏览旧 dataset / 改 settings 等),用户自己按按钮重试。
-        QTimer.singleShot(100, lambda: self._on_sidebar_changed(0))
+        QTimer.singleShot(100, lambda: self._on_sidebar_changed(self.sidebar_list.currentRow()))
         QTimer.singleShot(500, self._try_auto_connect)
 
     # ──────────────────────────────────────────────────────────────────
@@ -345,31 +392,37 @@ class MainWindow(QMainWindow):
         return Path(legacy).parent / name
 
     def _build_teleop_panel(self, sb_layout):
-        self.teleop_box = QWidget()
+        self.teleop_box = QFrame()
+        self.teleop_box.setObjectName("teleopCard")
         lay = QVBoxLayout(self.teleop_box)
-        lay.setContentsMargins(0, 4, 0, 0)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(8)
         self.teleop_label = QLabel("")
         self.teleop_label.setTextFormat(Qt.TextFormat.RichText)
         self.teleop_label.setWordWrap(True)
-        self.teleop_label.setStyleSheet("font-size: 11px;")
+        self.teleop_label.setStyleSheet("font-size: 12px;")
         self.teleop_msg_label = QLabel("")
+        self.teleop_msg_label.setObjectName("mutedText")
         self.teleop_msg_label.setWordWrap(True)
-        self.teleop_msg_label.setStyleSheet("color: #aaa; font-size: 10px;")
-        self.teleop_hold_btn = QPushButton("⏸ HOLD 停住从臂  [H]")
-        self.teleop_hold_btn.setMinimumHeight(40)
-        self.teleop_hold_btn.setStyleSheet(
-            "QPushButton { background: #b71c1c; color: white; font-weight: bold; font-size: 13px;"
-            " border: 2px solid #ff5252; border-radius: 4px; }"
-            "QPushButton:disabled { background: #3a2a2a; color: #777; border: 1px solid #555; }")
+        self.teleop_msg_label.setVisible(False)
+        self.teleop_hold_btn = QPushButton("停住从臂 HOLD  [H]")
+        self.teleop_hold_btn.setObjectName("dangerBtn")
+        self.teleop_hold_btn.setMinimumHeight(38)
+        self.teleop_hold_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.teleop_hold_btn.setToolTip("安全态 HOLD (= 控制台 h): 从臂停在最后目标, 不再跟主臂。录制中会自动暂停。")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        self.teleop_resume_btn = QPushButton("▶ 恢复 [G]")
+        row.setSpacing(6)
+        self.teleop_resume_btn = QPushButton("恢复 [G]")
+        self.teleop_resume_btn.setMinimumHeight(30)
+        self.teleop_resume_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.teleop_resume_btn.setToolTip("HOLD → RUNNING (= g): 从臂经混合过渡追上主臂。先把主臂摆到从臂附近。")
         self.teleop_clear_btn = QPushButton("清故障 [X]")
+        self.teleop_clear_btn.setMinimumHeight(30)
+        self.teleop_clear_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.teleop_clear_btn.setToolTip("FAULT → HOLD (= x), 之后再按恢复。")
-        row.addWidget(self.teleop_resume_btn)
-        row.addWidget(self.teleop_clear_btn)
+        row.addWidget(self.teleop_resume_btn, 1)
+        row.addWidget(self.teleop_clear_btn, 1)
         lay.addWidget(self.teleop_label)
         lay.addWidget(self.teleop_hold_btn)
         lay.addLayout(row)
@@ -405,6 +458,7 @@ class MainWindow(QMainWindow):
 
     def _on_teleop_status(self, text: str):
         self.teleop_msg_label.setText(text)
+        self.teleop_msg_label.setVisible(bool(text))
 
     def _on_teleop_health(self, h: dict):
         if self._is_software_teleop():
@@ -423,19 +477,18 @@ class MainWindow(QMainWindow):
         mode = th.get("safety_mode") or "-"
         prof = th.get("profile") or getattr(self.hw, "collect_profile", "")
         if running:
-            color = {"RUNNING": COLORS["rec"], "HOLD": COLORS["warn"], "FAULT": COLORS["rec"]}.get(mode, COLORS["warn"])
-            what = {"RUNNING": "从臂已使能, 正在跟随主臂运动",
-                    "HOLD": "HOLD: 从臂已使能并停住 (不跟主臂)",
-                    "FAULT": "FAULT: 不下发, 先清故障再恢复"}.get(mode, mode)
+            color = {"RUNNING": COLORS["ok"], "HOLD": COLORS["warn"], "FAULT": COLORS["rec"]}.get(mode, COLORS["warn"])
+            what = {"RUNNING": "从臂跟随主臂中",
+                    "HOLD": "从臂已停住 (HOLD)",
+                    "FAULT": "故障停机，请先清故障"}.get(mode, mode)
             hz = float(th.get("loop_hz", 0.0) or 0.0)
             self.teleop_label.setText(
-                f"<span style='color:{color};font-weight:bold;'>⚠ 软件遥操 [{mode}]</span><br>"
-                f"<span>{what}</span><br>"
-                f"<span style='color:{COLORS['muted']};'>{prof} · 环 {hz:.0f} Hz</span>")
+                f"<span style='color:{color};font-weight:700;'>● {what}</span><br>"
+                f"<span style='color:{COLORS['muted']};font-size:11px;'>控制环 {hz:.0f} Hz · {mode}</span>")
         else:
             self.teleop_label.setText(
-                f"<span style='color:{COLORS['muted']};font-weight:bold;'>软件遥操 (未运行)</span><br>"
-                f"<span style='color:{COLORS['muted']};'>连接 = 从臂使能 + 慢速对齐到主臂 ({prof})</span>")
+                f"<span style='color:{COLORS['muted']};font-weight:600;'>遥操控制未启动</span><br>"
+                f"<span style='color:{COLORS['muted']};font-size:11px;'>点“连接硬件”后自动对齐并跟随</span>")
         self.teleop_hold_btn.setEnabled(running)
         self.teleop_resume_btn.setEnabled(running and mode == "HOLD")
         self.teleop_clear_btn.setEnabled(running and mode == "FAULT")
@@ -444,9 +497,9 @@ class MainWindow(QMainWindow):
         """启动时尝试连一次硬件,失败不烦用户(状态显示已断开,用户按按钮重试)。"""
         if self.hw.is_connected() or (self._hw_thread is not None and self._hw_thread.isRunning()):
             return
-        if self._is_software_teleop():   # 软件遥操连接会使能从臂并移动: 必须操作员手动点 "连接"
+        if self._is_software_teleop():   # 软件遥操连接会使能从臂并移动: 必须操作员手动点 "连接硬件"
             self.statusBar().showMessage(
-                "软件遥操模式: 连接会使能从臂并慢速对齐到主臂, 把主臂摆到从臂附近后手动点 '🔌 连接'", 10000)
+                "就绪：把主臂摆到从臂附近，点击左下角「连接硬件」开始", 8000)
             return
         self._hw_action("connect", silent_on_probe_fail=True)
 
@@ -454,16 +507,11 @@ class MainWindow(QMainWindow):
         return self.stack.currentIndex() == 0
 
     def _shortcut_blocked(self) -> bool:
-        """S8: 守住全局快捷键。
-        * 有 modal dialog 在 → return True(避免按 SPACE 同时关弹窗 + toggle 录制)。
-        * 当前 focus 在 QPushButton 上 → return True(避免按 Space 既触发按钮又触发录制)。
-          注意 Details 折叠按钮一旦点击就抢 focus,之后按 SPACE 会同时点按钮 + 录制。
-        """
+        """仅在弹窗打开或用户正在输入框打字时拦截全局快捷键；按钮不再吞掉 SPACE/S/BKSP。"""
         if QApplication.activeModalWidget() is not None:
             return True
-        from PyQt6.QtWidgets import QPushButton
         fw = QApplication.focusWidget()
-        if isinstance(fw, QPushButton):
+        if isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox, QComboBox)):
             return True
         return False
 
@@ -694,14 +742,15 @@ class MainWindow(QMainWindow):
         # 全部 disable,等线程 finished
         for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
             b.setEnabled(False)
+        self.hw_busy_bar.setVisible(True)
         # 显示"连接中..."(disconnect 也用同样占位,因为也是阻塞调用)
         _action_text = {
-            "connect": tr("hw.action.connecting", "Connecting ..."),
-            "reconnect": tr("hw.action.reconnecting", "Reconnecting ..."),
-            "disconnect": tr("hw.action.disconnecting", "Disconnecting ..."),
+            "connect": tr("hw.action.connecting", "正在连接..."),
+            "reconnect": tr("hw.action.reconnecting", "正在重连..."),
+            "disconnect": tr("hw.action.disconnecting", "正在断开..."),
         }.get(action, "...")
         self.hw_status_label.setText(
-            f"<span style='color:{COLORS['warn']};'>● </span>{_action_text}"
+            f"<span style='color:{COLORS['warn']};font-weight:600;'>● {_action_text}</span>"
         )
         self._hw_thread = _HwConnectThread(self.hw, action, parent=self)
         self._hw_thread.finished_ok.connect(self._on_hw_thread_done)
@@ -733,24 +782,22 @@ class MainWindow(QMainWindow):
 
     def _on_hw_state_changed(self, state: str):
         """订阅 hw.state_changed,更新 label + 按钮 enabled."""
-        # 富文本染色,emoji + 颜色 span(emoji 在 Windows 不上色,加个色块更明显)
         text_map = {
-            "connected":    f"<span style='color:{COLORS['ok']};'>● </span>"
-                            + tr("hw.state.connected", "Connected"),
-            "connecting":   f"<span style='color:{COLORS['warn']};'>● </span>"
-                            + tr("hw.state.connecting", "Connecting ..."),
-            "disconnected": f"<span style='color:{COLORS['muted']};'>● </span>"
-                            + tr("hw.state.disconnected", "Disconnected"),
-            "error":        f"<span style='color:{COLORS['rec']};'>● </span>"
-                            + tr("hw.state.error", "Error"),
+            "connected":    f"<span style='color:{COLORS['ok']};font-weight:600;'>● "
+                            + tr("hw.state.connected", "Connected") + "</span>",
+            "connecting":   f"<span style='color:{COLORS['warn']};font-weight:600;'>● "
+                            + tr("hw.state.connecting", "Connecting ...") + "</span>",
+            "disconnected": f"<span style='color:{COLORS['muted']};font-weight:600;'>● "
+                            + tr("hw.state.disconnected", "Disconnected") + "</span>",
+            "error":        f"<span style='color:{COLORS['rec']};font-weight:600;'>● "
+                            + tr("hw.state.error", "Error") + "</span>",
         }
         text = text_map.get(state, f"● {state}")
-        if state == "connected" and self._is_software_teleop():
-            text += f"<br><span style='color:{COLORS['rec']};font-weight:bold;'>从臂已使能 (软件遥操)</span>"
         self.hw_status_label.setText(text)
 
         # 线程跑期间 (_hw_thread 非 None 且 isRunning) 全 disable
         thread_busy = self._hw_thread is not None and self._hw_thread.isRunning()
+        self.hw_busy_bar.setVisible(thread_busy or state == "connecting")
         if thread_busy or state == "connecting":
             for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
                 b.setEnabled(False)
@@ -758,22 +805,28 @@ class MainWindow(QMainWindow):
 
         if state == "connected":
             self.hw_connect_btn.setEnabled(False)
+            self.hw_connect_btn.setVisible(False)
             self.hw_reconnect_btn.setEnabled(True)
+            self.hw_reconnect_btn.setVisible(True)
             self.hw_disconnect_btn.setEnabled(True)
-            self.hw_err_label.setText("")  # 连上就清错误
+            self.hw_disconnect_btn.setVisible(True)
+            self.hw_err_label.setText("")
+            self.hw_err_label.setVisible(False)
         elif state in ("disconnected", "error"):
             self.hw_connect_btn.setEnabled(True)
+            self.hw_connect_btn.setVisible(True)
             self.hw_reconnect_btn.setEnabled(False)
+            self.hw_reconnect_btn.setVisible(False)
             self.hw_disconnect_btn.setEnabled(False)
+            self.hw_disconnect_btn.setVisible(False)
         else:
-            # 未知 state — 保守全 disable
             for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
                 b.setEnabled(False)
 
     def _on_hw_error_occurred(self, category: str, detail: str):
-        # 只显示最近 1 条 (取 category + detail 前 60 字符)
         d = detail if len(detail) <= 60 else detail[:57] + "..."
-        self.hw_err_label.setText(f"last err: {category}: {d}")
+        self.hw_err_label.setText(f"{category}: {d}")
+        self.hw_err_label.setVisible(True)
 
     # ──────────────────────────────────────────────────────────────────
     # B2: 状态栏 4 lamp (CAN / wrist / high / M/S)
@@ -878,7 +931,11 @@ class MainWindow(QMainWindow):
                         for l, f in zip(leader.joints_deg[:7], follower.joints_deg[:7])
                     ]
                     max_diff = max(diffs) if diffs else 0.0
-                    ms_color = bad if max_diff > 5.0 else ok
+                    if self._is_software_teleop():
+                        # 软件遥操快速拖动时正常跟踪滞后可达 5-15°, 避免一直误报红灯
+                        ms_color = bad if max_diff > 20.0 else (warn if max_diff > 12.0 else ok)
+                    else:
+                        ms_color = bad if max_diff > 5.0 else ok
             except Exception:
                 ms_color = muted
         self.lamp_ms.setText(self._lamp_html(ms_color, tr("lamp.ms", "M/S")))
@@ -1105,17 +1162,17 @@ class MainWindow(QMainWindow):
                 except Exception as e:
                     print(f"[closeEvent SAVE_FAILED discard] {e!r}")
 
-        # A2: SAVING 已完成 → 若 dataset 有 ≥1 条 ep,问用户是否补 stats.json
-        # (LeRobot 训练 / 部分 policy 加载路径直接读 meta/stats.json,缺了会现算或报错)
-        try:
-            ep_count = self.recorder.saved_episode_count()
-        except Exception as e:
-            print(f"[closeEvent saved_episode_count] {e!r}")
-            ep_count = 0
-        # 2026-11-10 czj 定: 自动重算默认关 → 关时只有本次会话存过 episode 才问 (没录过不碰 stats.json)
-        auto = bool(getattr(self.state, "auto_finalize_on_close", False))
-        if ep_count >= 1 and (auto or self._session_saved_eps > 0):
-            self._finalize_on_close(ep_count)
+        # A2: SAVING 已完成 → 仅 LeRobot 格式才需要补 meta/stats.json (B 格式 agilex_raw8 不使用 stats.json)
+        is_b_raw = getattr(self.recorder, "writer_name", "lerobot16") == "agilex_raw8"
+        if not is_b_raw:
+            try:
+                ep_count = self.recorder.saved_episode_count()
+            except Exception as e:
+                print(f"[closeEvent saved_episode_count] {e!r}")
+                ep_count = 0
+            auto = bool(getattr(self.state, "auto_finalize_on_close", False))
+            if ep_count >= 1 and (auto or self._session_saved_eps > 0):
+                self._finalize_on_close(ep_count)
 
         # 离开当前 module
         cur = self.stack.currentWidget()
