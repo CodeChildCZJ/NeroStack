@@ -158,9 +158,9 @@ def check_can(fix_leader: bool) -> bool:
              "python -m realstack doctor --reset-can   (弹 UAC 点是; 软件重启适配器)\n不行就物理拔插两个适配器")
         return False
     if st == "no_frames":
-        _say(False, "CAN", "两个通道都打得开但一帧都没有 (11-19: 掉线后常见)",
+        _say(False, "CAN", "两个通道都打得开但一帧都没有 (掉线或主臂静默后常见)",
              "先 python -m realstack doctor --reset-can; 仍无帧 -> 物理拔插两个适配器\n"
-             "还不行: 看两条臂指示灯 / 急停 / CAN 线")
+             "若单路主臂静默: 主臂断电 30 s 再上电等 1 分钟; 还不行检查指示灯 / 急停 / CAN 线")
         return False
     if st == "leader_stuck_controlled":
         rc2, out2 = _py(_J7, list(d.keys()))
@@ -233,14 +233,14 @@ def check_cameras() -> bool:
     serials = [s.strip().split("\\")[-1] for s in out.splitlines() if s.strip()]
     ok_enum = len(serials) >= 2
     _say(ok_enum, "相机枚举", f"Windows 认到 {len(serials)} 台 Orbbec {serials}",
-         "" if ok_enum else "少的那台 USB 线两头重插 (11-19: 有时要插 2-3 次才出来); 插好后重启 cam-service")
+         "" if ok_enum else "少的那台 USB 线两头重插 (有时需重插 2-3 次); 若开了 cam-service 请重启")
     try:
         from realstack.hw.cameras.shm import probe_segment, segment_alive
         s0 = {c: probe_segment(c) for c in ("high", "wrist")}
         if not all(segment_alive(i) for i in s0.values()):
-            _say(False, "相机服务", "常驻 cam-service 没在跑",
-                 "python -m realstack cam-service --profile collect_software   (常驻, 别关预览窗口)")
-            return False
+            _say(None, "相机服务", "常驻 cam-service 未启动 (直连相机采数 / probe 可忽略)",
+                 "如需多进程共享画面再启: python -m realstack cam-service --profile collect_software")
+            return ok_enum
         time.sleep(2.0)
         fps = {c: round((probe_segment(c).latest_seq - s0[c].latest_seq) / 2.0, 1) for c in s0}
         bad = [c for c, v in fps.items() if v < 20]
@@ -252,16 +252,16 @@ def check_cameras() -> bool:
         return False
 
 
-def check_server(port: int) -> bool:
-    code = ("from openpi_client import websocket_client_policy as w; import json;"
-            f"print('META=' + json.dumps(w.WebsocketClientPolicy(host='127.0.0.1', port={port}).get_server_metadata()))")
-    os.environ["NO_PROXY"] = "127.0.0.1,localhost," + os.environ.get("NO_PROXY", "")
-    rc, out = _py(code, timeout=30)
+def check_server(port: int, host: str = "127.0.0.1") -> bool:
+    code = ("from openpi_client import websocket_client_policy as w; import json, sys;"
+            "print('META=' + json.dumps(w.WebsocketClientPolicy(host=sys.argv[1], port=int(sys.argv[2])).get_server_metadata()))")
+    os.environ["NO_PROXY"] = f"{host},127.0.0.1,localhost," + os.environ.get("NO_PROXY", "")
+    rc, out = _py(code, args=[host, str(port)], timeout=30)
     meta = _tagged(out, "META") if rc == 0 else None
-    _say(meta is not None, f"推理 server :{port}", meta.get("config_name", meta) if meta else "连不上",
-         "" if meta else f"隧道: ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 "
-                         f"-L 127.0.0.1:{port}:127.0.0.1:{port} A800x8\n"
-                         f"server 还在吗: ssh A800x8 \"ss -tlnp | grep {port}\"")
+    _say(meta is not None, f"推理 server {host}:{port}", meta.get("config_name", meta) if meta else "连不上",
+         "" if meta else f"若走隧道: ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 "
+                         f"-L 127.0.0.1:{port}:127.0.0.1:{port} <user>@<gpu-host>\n"
+                         f"确认服务端已启动且监听 {port} 端口，并检查 NO_PROXY 包含 {host}")
     return meta is not None
 
 
@@ -295,8 +295,9 @@ def reset_can() -> None:
 
 
 def doctor_main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="realstack doctor", description="上机体检 (只读) + 常见修复; 详见 TUNING_ON_ROBOT §12")
-    ap.add_argument("--port", type=int, default=None, help="顺带查推理 server (127.0.0.1:<port>, 经 ssh 隧道)")
+    ap = argparse.ArgumentParser(prog="python -m realstack doctor", description="上机体检 (只读) + 常见修复; 详见 TUNING_ON_ROBOT §12")
+    ap.add_argument("--host", default=None, help="推理 server 地址 (默认 NERO_POLICY_HOST 或 127.0.0.1)")
+    ap.add_argument("--port", type=int, default=None, help="顺带查推理 server 端口")
     ap.add_argument("--fix-leader", action="store_true", help="主臂卡在受控模式时发 set_leader_mode 切回零力拖动")
     ap.add_argument("--reset-can", action="store_true", help="UAC 软件重启所有 candleLight 适配器, 然后再体检")
     a = ap.parse_args(argv)
@@ -307,7 +308,8 @@ def doctor_main(argv: list[str]) -> int:
     ok = check_gripper() and ok
     ok = check_cameras() and ok
     if a.port:
-        ok = check_server(a.port) and ok
+        host = a.host or os.environ.get("NERO_POLICY_HOST") or "127.0.0.1"
+        ok = check_server(a.port, host=host) and ok
     check_usb_suspend()
     print("\n体检通过, 可以上机" if ok else "\n有 FAIL 项: 按 -> 后面的指令处理, 处理完重跑 python -m realstack doctor")
     return 0 if ok else 1

@@ -92,7 +92,7 @@ def solve_ik(p_target, seeds_rad, fk, offs, lim_rad, tip_m, q_ref, margin_rad=ma
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(prog="hover_check", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="python -m realstack hover-check", description=__doc__.split("\n")[0])
     ap.add_argument("--calibration-root", type=Path,
                     default=Path(os.environ.get("NERO_CALIBRATION_ROOT", "calibration")),
                     help="calibration artifacts directory (or NERO_CALIBRATION_ROOT)")

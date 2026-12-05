@@ -96,7 +96,9 @@ python -m realstack probe                  # 4) 含两路相机开帧的完整�
 python -m realstack fw-limits              # 5) 只读核对从臂固件关节限位与最大速度表
 ```
 
-`doctor` 全部 `[ OK ]` 后，即可开展日常工作：
+> 说明：`cam-service` 为可选常驻预览服务（多进程共享画面或省开相机耗时时按需开启：`python -m realstack cam-service --profile collect_software`；采集示教建议关闭它、直连相机以获得更高新帧率）。未启动 `cam-service` 时，`doctor` 仅打印 `[WARN]` 提示，不影响直连模式通过体检。
+
+`doctor` 无 `[FAIL]` 项后，即可开展日常工作：
 
 - **示教采数**：`python -m nero_data_ui` 或 `python -m realstack collect`
 - **纯 VLA 推理**：`python -m realstack run --tag my_run --set policy.host=<ip> policy.port=<port>`

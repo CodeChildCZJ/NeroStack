@@ -45,7 +45,7 @@ def run_prompt(runs: list[Path]) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m realstack.apps.dagger_export", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="python -m realstack dagger-export", description=__doc__.splitlines()[0])
     ap.add_argument("round", help="轮次名, 如 r1 (匹配 runs/*_dag_r1_*)")
     ap.add_argument("--runs", nargs="*", default=None, help="显式给 run 目录 (不按轮次名找)")
     ap.add_argument("--runs-root", default=str(ROOT / "runs"))

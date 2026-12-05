@@ -124,7 +124,7 @@ def _tracked_wrist_orders(stream, spec, t_targets, stride: int, say) -> dict[flo
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="calib_chain", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="python -m realstack calib-chain", description=__doc__.split("\n")[0])
     ap.add_argument("episode", type=Path, nargs="+",
                     help="episode dir(s), or a parent dir containing episode_* (all are merged)")
     ap.add_argument("--out", type=Path, default=None)
