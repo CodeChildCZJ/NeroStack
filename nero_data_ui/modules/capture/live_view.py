@@ -83,6 +83,10 @@ class LiveViewTab(QWidget):
         self.btn_pick_dir = QPushButton("选择目录")
         self.btn_pick_dir.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_pick_dir.clicked.connect(self._on_pick_dataset_dir)
+        self.btn_new_batch = QPushButton("新建批次")
+        self.btn_new_batch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_new_batch.setToolTip("在 raw/ 下快速新建一个采集批次目录（如 socket/v2）")
+        self.btn_new_batch.clicked.connect(self._on_new_batch)
 
         lbl_task = QLabel("任务")
         lbl_task.setObjectName("mutedText")
@@ -99,6 +103,7 @@ class LiveViewTab(QWidget):
         s_lay.addWidget(lbl_dir)
         s_lay.addWidget(self.le_dataset_dir, 2)
         s_lay.addWidget(self.btn_pick_dir)
+        s_lay.addWidget(self.btn_new_batch)
         s_lay.addSpacing(6)
         s_lay.addWidget(lbl_task)
         s_lay.addWidget(self.le_task, 3)
@@ -120,23 +125,34 @@ class LiveViewTab(QWidget):
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(lambda: self.toast_label.setVisible(False))
 
+        self.btn_undo_last = QPushButton("↩ 删除刚存")
+        self.btn_undo_last.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_undo_last.setVisible(False)
+        self.btn_undo_last.setToolTip("删掉刚才保存的那一条 episode（手滑录坏时立刻撤销）")
+        self.btn_undo_last.clicked.connect(self._on_undo_last_saved)
+        self._last_saved_ep_idx: int | None = None
+
         status_row = QHBoxLayout()
         status_row.setContentsMargins(2, 0, 2, 0)
         status_row.setSpacing(10)
         status_row.addWidget(self.header_label, 1)
         status_row.addWidget(self.toast_label)
+        status_row.addWidget(self.btn_undo_last)
         status_row.addWidget(self.progress_label)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(4)
+        self.progress_bar.setFixedHeight(6)
         self.progress_bar.setVisible(False)
 
         # ── 3. 双路相机画面 ────────────────────────────────────────────
         self.cam_wrist = CameraView("WRIST")
         self.cam_high = CameraView("HIGH")
+        self.cam_wrist.clear_preview("点左下角「预览相机」先看画面\n或点「连接硬件」开始遥操采集")
+        self.cam_high.clear_preview("点左下角「预览相机」先看画面\n或点「连接硬件」开始遥操采集")
+        self._preview_cams: dict = {}
         cam_row = QHBoxLayout()
         cam_row.setSpacing(10)
         cam_row.addWidget(self.cam_wrist, 1)
@@ -263,10 +279,67 @@ class LiveViewTab(QWidget):
         )
         if not d:
             return
+        self._last_saved_ep_idx = None
+        self.btn_undo_last.setVisible(False)
         self._state.set_dataset(Path(d))
         self._state.save()
         self._sync_session_bar()
         self._show_toast(f"已切换目录: {Path(d).name}", ms=1800, kind="ok")
+
+    def _on_new_batch(self):
+        if self._rec_state != RecState.IDLE:
+            return
+        from PyQt6.QtWidgets import QInputDialog
+        ensure_data_root()
+        name, ok = QInputDialog.getText(
+            self, "新建采集批次",
+            "输入 raw/ 下的批次路径（例如 socket/v2 或 cube/v1）:",
+            text="socket/v2",
+        )
+        if not ok or not name.strip():
+            return
+        rel = Path(name.strip().lstrip("/\\"))
+        target = (DATA_ROOT / "raw" / rel)
+        target.mkdir(parents=True, exist_ok=True)
+        self._last_saved_ep_idx = None
+        self.btn_undo_last.setVisible(False)
+        self._state.set_dataset(target)
+        self._state.save()
+        self._sync_session_bar()
+        self._show_toast(f"已新建批次: raw/{rel.as_posix()}", ms=2200, kind="ok")
+
+    def set_preview_cameras(self, cams: dict | None):
+        """由 MainWindow 注入只读预览相机（不动臂模式）。"""
+        self._preview_cams = dict(cams) if cams else {}
+        if not self._preview_cams and not self.hw.is_connected():
+            self.cam_wrist.clear_preview("点左下角「预览相机」先看画面\n或点「连接硬件」开始遥操采集")
+            self.cam_high.clear_preview("点左下角「预览相机」先看画面\n或点「连接硬件」开始遥操采集")
+
+    def _on_undo_last_saved(self):
+        if self._rec_state != RecState.IDLE or self._last_saved_ep_idx is None:
+            return
+        ds = self.recorder.dataset_dir
+        if ds is None:
+            return
+        ep_idx = self._last_saved_ep_idx
+        from PyQt6.QtWidgets import QMessageBox
+        ans = QMessageBox.question(
+            self, "撤销刚保存的 episode",
+            f"确定删除刚才保存的 ep#{ep_idx}？\n（删除后不可恢复）",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from nero_data_ui.controllers.dataset_service import DatasetService
+            DatasetService().delete_episode(Path(ds), ep_idx)
+            # 重置 recorder 缓存以便下次继续编号干净对齐
+            self.recorder.set_dataset(self.recorder.dataset_dir, self.recorder.task)
+            self._last_saved_ep_idx = None
+            self.btn_undo_last.setVisible(False)
+            self._update_header()
+            self._show_toast(f"已撤销删除 ep#{ep_idx}", ms=2000, kind="warn")
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "删除失败", repr(e))
 
     def _on_task_return(self):
         self._on_task_edited()
@@ -378,6 +451,10 @@ class LiveViewTab(QWidget):
         self._toast_timer.start(ms)
 
     def _on_episode_saved(self, _path: str, ep_idx: int):
+        self._last_saved_ep_idx = int(ep_idx)
+        self.btn_undo_last.setText(f"↩ 删除刚存 ep#{ep_idx}")
+        self.btn_undo_last.setVisible(True)
+        self.btn_undo_last.setEnabled(True)
         self._show_toast(f"✓ 已保存 ep#{ep_idx}", ms=2000, kind="ok")
 
     def _on_low_fps(self, actual: float):
@@ -405,6 +482,8 @@ class LiveViewTab(QWidget):
             self._stale_ticks_h = 0
             self._stall_emitted_w = False
             self._stall_emitted_h = False
+            self._last_saved_ep_idx = None
+            self.btn_undo_last.setVisible(False)
         if st == RecState.IDLE:
             self._low_fps_warned = False
             self._ep_max_diff = 0.0
@@ -419,7 +498,9 @@ class LiveViewTab(QWidget):
 
         # 会话栏仅在 IDLE 可编辑
         self.btn_pick_dir.setEnabled(idle)
+        self.btn_new_batch.setEnabled(idle)
         self.le_task.setEnabled(idle)
+        self.btn_undo_last.setEnabled(idle and self._last_saved_ep_idx is not None)
 
         # 主按钮
         self.btn_start.setEnabled(not saving)
@@ -580,6 +661,20 @@ class LiveViewTab(QWidget):
     # ── 10Hz preview tick ─────────────────────────
     def _tick(self):
         if not self.hw.is_connected():
+            # 只读相机预览模式（不动臂）
+            if self._preview_cams:
+                for key, view in (("wrist", self.cam_wrist), ("high", self.cam_high)):
+                    cam = self._preview_cams.get(key)
+                    if cam is None:
+                        continue
+                    try:
+                        st = cam.read()
+                        if st is not None and st.value is not None and st.value.rgb is not None:
+                            import numpy as _np
+                            bgr = _np.ascontiguousarray(st.value.rgb[..., ::-1])
+                            view.update_frame(bgr)
+                    except Exception:
+                        pass
             return
 
         ws = self.hw.get_cam_wrist_snapshot()

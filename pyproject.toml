@@ -32,6 +32,7 @@ lerobot = [
 
 [project.scripts]
 realstack = "realstack.apps.cli:main"
+nero-data-ui = "nero_data_ui.main:main"
 nero-scene-clouds = "nero_runtime.scene_clouds:main"
 
 [tool.setuptools]

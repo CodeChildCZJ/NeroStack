@@ -208,3 +208,47 @@ def test_theme_updates_colors_in_place(qapp):
     assert COLORS["bg"] == "#f4f6f9"
     apply_theme(qapp, "dark")
     assert COLORS["bg"] == "#0f1217"
+
+
+def test_discover_datasets_and_parent_folder_auto_drill(qtbot, tmp_path):
+    from nero_data_ui.modules.dataset.browser import DatasetBrowserTab
+    raw_root = tmp_path / "raw"
+    ds = _make_raw_dataset(raw_root / "socket")
+
+    svc = DatasetService()
+    found = svc.discover_datasets(tmp_path)
+    assert any(p.resolve() == ds.resolve() and fmt == "agilex_raw8" for p, fmt in found)
+
+    tab = DatasetBrowserTab()
+    qtbot.addWidget(tab)
+    tab.dataset_dir = raw_root
+    tab._refresh(rescan=True)
+    assert tab.dataset_dir.resolve() == ds.resolve()
+    assert len(tab.episodes) == 2
+
+
+def test_live_view_preview_cameras_and_undo_last_button(qtbot, tmp_path, monkeypatch):
+    import nero_data_ui.app.state as st_mod
+    st = AppState(tmp_path / "cfg.json")
+    st.set_dataset(tmp_path, notify=False)
+    st.set_task("plug charger")
+    monkeypatch.setattr(st_mod, "_global_state", st)
+
+    hw = _FakeHw()
+    rec = _FakeRecorder(tmp_path)
+    lv = LiveViewTab(hw, rec)
+    qtbot.addWidget(lv)
+
+    # Preview cameras tick works when hw is disconnected
+    rgb = np.full((48, 64, 3), 120, dtype=np.uint8)
+    fake_cam = SimpleNamespace(read=lambda: SimpleNamespace(value=SimpleNamespace(rgb=rgb)))
+    lv.set_preview_cameras({"wrist": fake_cam, "high": fake_cam})
+    lv._tick()
+    assert lv.cam_wrist._last_rgb is not None
+    assert lv.cam_high._last_rgb is not None
+
+    # After saving episode, undo button becomes visible & enabled
+    lv.toggle_recording()
+    lv.toggle_recording()
+    assert not lv.btn_undo_last.isHidden()
+    assert lv.btn_undo_last.isEnabled()

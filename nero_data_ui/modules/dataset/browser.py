@@ -4,7 +4,7 @@ from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QSplitter, QFileDialog, QInputDialog, QMessageBox,
-    QProgressDialog,
+    QProgressDialog, QComboBox,
 )
 from nero_data_ui.controllers.dataset_service import (
     DatasetService, EpisodeInfo, DatasetRewriteLockedError,
@@ -53,9 +53,14 @@ class DatasetBrowserTab(QWidget):
         self.dataset_dir: Path | None = None
         self.episodes: list[EpisodeInfo] = []
 
-        # 顶部 header
+        # 顶部 header + 快速切换下拉框（自动发现 raw 和 LeRobot 数据集）
         self.header_label = QLabel("未选择数据集")
         self.header_label.setStyleSheet("font-size: 14px; font-weight: 600;")
+        self.header_label.setVisible(False)
+        self.dataset_combo = QComboBox()
+        self.dataset_combo.setMinimumWidth(280)
+        self.dataset_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.dataset_combo.currentIndexChanged.connect(self._on_combo_changed)
         self.format_badge = QLabel("")
         self.format_badge.setObjectName("pillBadge")
         self.format_badge.setVisible(False)
@@ -66,9 +71,11 @@ class DatasetBrowserTab(QWidget):
         for b in (btn_open, btn_refresh):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_open.clicked.connect(self._on_open)
-        btn_refresh.clicked.connect(self._refresh)
+        btn_refresh.clicked.connect(self._on_refresh_clicked)
         top_row = QHBoxLayout()
-        top_row.addWidget(self.header_label, 1)
+        top_row.setSpacing(8)
+        top_row.addWidget(QLabel("数据集"))
+        top_row.addWidget(self.dataset_combo, 1)
         top_row.addWidget(self.format_badge)
         top_row.addWidget(btn_open)
         top_row.addWidget(btn_refresh)
@@ -122,22 +129,96 @@ class DatasetBrowserTab(QWidget):
         layout.addWidget(self.summary_label)
         layout.addWidget(splitter, 1)
 
+    def _format_dataset_label(self, p: Path, fmt: str) -> str:
+        tag = "[RAW]" if fmt == "agilex_raw8" else ("[LeRobot]" if fmt == "lerobot" else "[空]")
+        try:
+            rel = str(p.resolve().relative_to(DATA_ROOT.resolve())).replace("\\", "/")
+        except Exception:
+            rel = "/".join(p.parts[-2:]) if len(p.parts) >= 2 else str(p)
+        return f"{tag}  {rel}"
+
+    def _populate_dataset_combo(self, extra_roots: list[Path] | None = None):
+        """扫描 DATA_ROOT (以及当前选定目录) 下所有 raw / LeRobot 数据集填充下拉框。"""
+        discovered: dict[str, tuple[Path, str]] = {}
+        roots = [DATA_ROOT] + list(extra_roots or [])
+        for r in roots:
+            if r is None or not Path(r).exists():
+                continue
+            for p, fmt in self.service.discover_datasets(Path(r)):
+                discovered[str(p.resolve())] = (p, fmt)
+        if self.dataset_dir is not None and self.dataset_dir.exists():
+            key = str(self.dataset_dir.resolve())
+            if key not in discovered:
+                discovered[key] = (self.dataset_dir, self.service.detect_format(self.dataset_dir))
+
+        items = sorted(
+            discovered.values(),
+            key=lambda it: (0 if it[1] == "agilex_raw8" else 1, str(it[0]).lower()),
+        )
+        self.dataset_combo.blockSignals(True)
+        self.dataset_combo.clear()
+        cur_key = str(self.dataset_dir.resolve()) if (self.dataset_dir and self.dataset_dir.exists()) else ""
+        sel_idx = -1
+        for i, (p, fmt) in enumerate(items):
+            self.dataset_combo.addItem(self._format_dataset_label(p, fmt), str(p))
+            if str(p.resolve()) == cur_key:
+                sel_idx = i
+        if sel_idx >= 0:
+            self.dataset_combo.setCurrentIndex(sel_idx)
+        elif items and self.dataset_dir is None:
+            self.dataset_dir = items[0][0]
+            self.dataset_combo.setCurrentIndex(0)
+        self.dataset_combo.blockSignals(False)
+
+    def _on_combo_changed(self, idx: int):
+        if idx < 0:
+            return
+        data = self.dataset_combo.itemData(idx)
+        if not data:
+            return
+        chosen = Path(data)
+        if self.dataset_dir is None or chosen.resolve() != self.dataset_dir.resolve():
+            self.dataset_dir = chosen
+            self._refresh(rescan=False)
+
+    def _on_refresh_clicked(self):
+        self._refresh(rescan=True)
+
     def _on_open(self):
         ensure_data_root()
         raw_root = DATA_ROOT / "raw"
         start_dir = self.dataset_dir if (self.dataset_dir and self.dataset_dir.exists()) else (
             raw_root if raw_root.exists() else DATA_ROOT
         )
-        d = QFileDialog.getExistingDirectory(self, "选择数据集目录 (B 格式或 LeRobot)", str(start_dir))
+        d = QFileDialog.getExistingDirectory(self, "选择数据集目录 (支持 raw 批次目录 / 父目录 / LeRobot)", str(start_dir))
         if not d:
             return
-        self.dataset_dir = Path(d)
-        self._refresh()
+        chosen = Path(d)
+        # 若用户选了父目录 (如 raw/ 或 raw/socket/), 自动发现内部子数据集并切到第一个
+        if self.service.detect_format(chosen) == "empty":
+            children = self.service.discover_datasets(chosen)
+            if children:
+                self.dataset_dir = children[0][0]
+                self._populate_dataset_combo(extra_roots=[chosen])
+                self._refresh(rescan=False)
+                return
+        self.dataset_dir = chosen
+        self._populate_dataset_combo(extra_roots=[chosen.parent])
+        self._refresh(rescan=False)
 
-    def _refresh(self):
+    def _refresh(self, rescan: bool = True):
+        if rescan:
+            self._populate_dataset_combo()
         if self.dataset_dir is None:
             return
+        # 若当前打开的是父目录 (例如 config 里设了 raw/), 自动下钻到第一个可用批次
         fmt = self.service.detect_format(self.dataset_dir)
+        if fmt == "empty":
+            children = self.service.discover_datasets(self.dataset_dir)
+            if children:
+                self.dataset_dir = children[0][0]
+                fmt = children[0][1]
+                self._populate_dataset_combo(extra_roots=[self.dataset_dir.parent])
         try:
             self.episodes = self.service.list_episodes(self.dataset_dir)
             summary = self.service.get_summary(self.dataset_dir)

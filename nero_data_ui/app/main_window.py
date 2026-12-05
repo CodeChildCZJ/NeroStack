@@ -27,6 +27,40 @@ from nero_data_ui.modules.capture.module import CaptureModule
 # (cam 预热 30 帧 ≈ 1s + CAN bus 初始化),直接在主线程调会卡 UI 几秒。
 # 用 QThread 包,跑期间所有按钮 disable,finished signal 重新 enable。
 # ──────────────────────────────────────────────────────────────────────────
+class _CamPreviewThread(QThread):
+    """后台打开双相机做只读预览（不碰 CAN、不使能机械臂），避免卡 UI."""
+    opened = pyqtSignal(dict)   # {"high": cam, "wrist": cam}
+    failed = pyqtSignal(str)
+
+    def __init__(self, high_idx: int, wrist_idx: int, parent=None):
+        super().__init__(parent)
+        self._high_idx = int(high_idx)
+        self._wrist_idx = int(wrist_idx)
+
+    def run(self):
+        cams = {}
+        try:
+            from realstack.config.schema import CameraCfg, HardwareCfg
+            from realstack.core.clock import MonotonicClock
+            from realstack.hw.cameras.factory import make_cameras
+
+            hw_cfg = HardwareCfg(cameras=[
+                CameraCfg(name="high", index=self._high_idx),
+                CameraCfg(name="wrist", index=self._wrist_idx),
+            ])
+            cams = make_cameras(hw_cfg, MonotonicClock())
+            for cam in cams.values():
+                cam.open()
+            self.opened.emit(cams)
+        except Exception as e:  # noqa: BLE001
+            for cam in cams.values():
+                try:
+                    cam.close()
+                except Exception:
+                    pass
+            self.failed.emit(f"{type(e).__name__}: {e}")
+
+
 class _HwConnectThread(QThread):
     """异步跑 hw.connect()/disconnect()/reconnect(),不卡 UI."""
     finished_ok = pyqtSignal(str, bool)   # action, success
@@ -194,9 +228,12 @@ class MainWindow(QMainWindow):
         self.hw_connect_btn = QPushButton(tr("hw.connect", "连接硬件"))
         self.hw_connect_btn.setObjectName("primaryBtn")
         self.hw_connect_btn.setMinimumHeight(34)
+        self.hw_preview_btn = QPushButton("预览相机 (不动臂)")
+        self.hw_preview_btn.setMinimumHeight(30)
+        self.hw_preview_btn.setToolTip("只打开双路相机画面，不连接 CAN、不使能从臂（适合摆物体/调视角）")
         self.hw_reconnect_btn = QPushButton(tr("hw.reconnect", "重连"))
         self.hw_disconnect_btn = QPushButton(tr("hw.disconnect", "断开"))
-        for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
+        for b in (self.hw_connect_btn, self.hw_preview_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         for b in (self.hw_reconnect_btn, self.hw_disconnect_btn):
             b.setMinimumHeight(30)
@@ -208,6 +245,7 @@ class MainWindow(QMainWindow):
         hw_sub_row.addWidget(self.hw_disconnect_btn, 1)
 
         self.hw_connect_btn.clicked.connect(lambda: self._hw_action("connect"))
+        self.hw_preview_btn.clicked.connect(self._toggle_cam_preview)
         self.hw_reconnect_btn.clicked.connect(lambda: self._hw_action("reconnect"))
         self.hw_disconnect_btn.clicked.connect(lambda: self._hw_action("disconnect"))
 
@@ -215,10 +253,13 @@ class MainWindow(QMainWindow):
         hw_lay.addWidget(self.hw_busy_bar)
         hw_lay.addWidget(self.hw_err_label)
         hw_lay.addWidget(self.hw_connect_btn)
+        hw_lay.addWidget(self.hw_preview_btn)
         hw_lay.addLayout(hw_sub_row)
 
-        # 跟踪进行中的 hw 操作线程 (QThread)
+        # 跟踪进行中的 hw 操作线程 (QThread) 与只读相机预览状态
         self._hw_thread: _HwConnectThread | None = None
+        self._preview_thread: _CamPreviewThread | None = None
+        self._preview_cams: dict = {}
 
         # 订阅 hw 状态变更 + 错误信号
         self.hw.state_changed.connect(self._on_hw_state_changed)
@@ -324,6 +365,10 @@ class MainWindow(QMainWindow):
         from PyQt6.QtGui import QShortcut, QKeySequence
         self._sc_space = QShortcut(QKeySequence(Qt.Key.Key_Space), self)
         self._sc_space.activated.connect(self._on_space)
+        self._sc_left = QShortcut(QKeySequence(Qt.Key.Key_Left), self)
+        self._sc_left.activated.connect(lambda: self._on_replay_step(-1))
+        self._sc_right = QShortcut(QKeySequence(Qt.Key.Key_Right), self)
+        self._sc_right.activated.connect(lambda: self._on_replay_step(1))
         self._sc_save = QShortcut(QKeySequence(Qt.Key.Key_S), self)
         self._sc_save.activated.connect(self._on_save_key)
         self._sc_discard = QShortcut(QKeySequence(Qt.Key.Key_Backspace), self)
@@ -520,6 +565,87 @@ class MainWindow(QMainWindow):
             return
         if self._in_capture():
             self.capture_mod.live_view.toggle_recording()
+        elif self.stack.currentIndex() == 1:
+            self.dataset_mod.browser.replay.toggle_play()
+
+    def _on_replay_step(self, delta: int):
+        if self._shortcut_blocked():
+            return
+        if self.stack.currentIndex() == 1:
+            self.dataset_mod.browser.replay._seek_relative(delta)
+
+    # ──────────────────────────────────────────────────────────────────
+    # 只读相机预览（不连 CAN、不使能机械臂）
+    # ──────────────────────────────────────────────────────────────────
+    def _toggle_cam_preview(self):
+        if self.hw.is_connected():
+            return
+        if self._preview_thread is not None and self._preview_thread.isRunning():
+            return
+        if self._preview_cams:
+            self._stop_cam_preview()
+            return
+        high_idx = int(self.state.cam_mapping.get("cam_high", 0))
+        wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
+        self.hw_preview_btn.setEnabled(False)
+        self.hw_preview_btn.setText("正在打开相机...")
+        self.hw_busy_bar.setVisible(True)
+        self.hw_status_label.setText(
+            f"<span style='color:{COLORS['warn']};font-weight:600;'>● 正在打开相机预览...</span>"
+        )
+        t = _CamPreviewThread(high_idx, wrist_idx, parent=self)
+        t.opened.connect(self._on_cam_preview_opened)
+        t.failed.connect(self._on_cam_preview_failed)
+        t.finished.connect(self._on_cam_preview_thread_done)
+        self._preview_thread = t
+        t.start()
+
+    def _on_cam_preview_opened(self, cams: dict):
+        self._preview_cams = dict(cams)
+        self.capture_mod.live_view.set_preview_cameras(self._preview_cams)
+        self.hw_busy_bar.setVisible(False)
+        self.hw_preview_btn.setEnabled(True)
+        self.hw_preview_btn.setText("停止相机预览")
+        self.hw_err_label.setVisible(False)
+        self.hw_status_label.setText(
+            f"<span style='color:{COLORS['info']};font-weight:600;'>● 仅相机预览中</span><br>"
+            f"<span style='color:{COLORS['muted']};font-size:11px;'>从臂未使能 · 摆好场景后点「连接硬件」</span>"
+        )
+        self.statusBar().showMessage("已开启只读相机预览（从臂未使能）", 4000)
+
+    def _on_cam_preview_failed(self, err: str):
+        self.hw_busy_bar.setVisible(False)
+        self.hw_preview_btn.setEnabled(True)
+        self.hw_preview_btn.setText("预览相机 (不动臂)")
+        self._on_hw_state_changed(self.hw._state)
+        self.hw_err_label.setText(f"相机预览失败: {err[:60]}")
+        self.hw_err_label.setVisible(True)
+        self.statusBar().showMessage(f"相机预览失败: {err[:80]}", 6000)
+
+    def _on_cam_preview_thread_done(self):
+        if self._preview_thread is not None:
+            self._preview_thread.deleteLater()
+            self._preview_thread = None
+
+    def _stop_cam_preview(self, refresh_ui: bool = True):
+        if self._preview_thread is not None and self._preview_thread.isRunning():
+            self._preview_thread.wait(5000)
+        cams = self._preview_cams
+        self._preview_cams = {}
+        try:
+            self.capture_mod.live_view.set_preview_cameras(None)
+        except Exception:
+            pass
+        for cam in cams.values():
+            try:
+                cam.close()
+            except Exception:
+                pass
+        if refresh_ui:
+            self.hw_preview_btn.setText("预览相机 (不动臂)")
+            self.hw_preview_btn.setEnabled(not self.hw.is_connected())
+            if not self.hw.is_connected():
+                self._on_hw_state_changed(self.hw._state)
 
     def _on_save_key(self):
         if self._shortcut_blocked():
@@ -739,8 +865,12 @@ class MainWindow(QMainWindow):
                 if err:
                     self.statusBar().showMessage(f"数据集预打开失败 (按 SPACE 时再报): {err[:80]}", 8000)
 
+        # 先释放只读相机预览句柄，避免和 hw.connect() 抢同一台相机
+        if action in ("connect", "reconnect") and self._preview_cams:
+            self._stop_cam_preview(refresh_ui=False)
+
         # 全部 disable,等线程 finished
-        for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
+        for b in (self.hw_connect_btn, self.hw_preview_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
             b.setEnabled(False)
         self.hw_busy_bar.setVisible(True)
         # 显示"连接中..."(disconnect 也用同样占位,因为也是阻塞调用)
@@ -799,13 +929,15 @@ class MainWindow(QMainWindow):
         thread_busy = self._hw_thread is not None and self._hw_thread.isRunning()
         self.hw_busy_bar.setVisible(thread_busy or state == "connecting")
         if thread_busy or state == "connecting":
-            for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
+            for b in (self.hw_connect_btn, self.hw_preview_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
                 b.setEnabled(False)
             return
 
         if state == "connected":
             self.hw_connect_btn.setEnabled(False)
             self.hw_connect_btn.setVisible(False)
+            self.hw_preview_btn.setEnabled(False)
+            self.hw_preview_btn.setVisible(False)
             self.hw_reconnect_btn.setEnabled(True)
             self.hw_reconnect_btn.setVisible(True)
             self.hw_disconnect_btn.setEnabled(True)
@@ -815,12 +947,15 @@ class MainWindow(QMainWindow):
         elif state in ("disconnected", "error"):
             self.hw_connect_btn.setEnabled(True)
             self.hw_connect_btn.setVisible(True)
+            self.hw_preview_btn.setEnabled(True)
+            self.hw_preview_btn.setVisible(True)
+            self.hw_preview_btn.setText("停止相机预览" if self._preview_cams else "预览相机 (不动臂)")
             self.hw_reconnect_btn.setEnabled(False)
             self.hw_reconnect_btn.setVisible(False)
             self.hw_disconnect_btn.setEnabled(False)
             self.hw_disconnect_btn.setVisible(False)
         else:
-            for b in (self.hw_connect_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
+            for b in (self.hw_connect_btn, self.hw_preview_btn, self.hw_reconnect_btn, self.hw_disconnect_btn):
                 b.setEnabled(False)
 
     def _on_hw_error_occurred(self, category: str, detail: str):
@@ -1198,6 +1333,7 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 print(f"[closeEvent fallback discard] {e!r}")
 
+        self._stop_cam_preview(refresh_ui=False)
         try:
             self.hw.disconnect()
         except Exception as e:

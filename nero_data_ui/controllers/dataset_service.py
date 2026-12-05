@@ -247,6 +247,36 @@ class DatasetService:
                 return "agilex_raw8"
         return "empty"
 
+    def discover_datasets(self, root: Path, max_depth: int = 3) -> list[tuple[Path, str]]:
+        """递归扫描 root 下所有可预览的数据集 (B 格式 agilex_raw8 与 LeRobot)。
+        返回 [(dataset_path, fmt), ...], B 格式排在前面方便优先浏览。"""
+        base = Path(root)
+        if not base.is_dir():
+            return []
+        skip_names = {"meta", "data", "videos", "nero_meta", "realstack_runs", "_work", ".git", "__pycache__"}
+        found: list[tuple[Path, str]] = []
+
+        def _walk(cur: Path, depth: int):
+            fmt = self.detect_format(cur)
+            if fmt in ("agilex_raw8", "lerobot"):
+                found.append((cur, fmt))
+                return
+            if depth >= max_depth:
+                return
+            try:
+                children = sorted((p for p in cur.iterdir() if p.is_dir()), key=lambda p: p.name.lower())
+            except OSError:
+                return
+            for child in children:
+                name = child.name
+                if name in skip_names or name.startswith("episode_") or name.startswith("."):
+                    continue
+                _walk(child, depth + 1)
+
+        _walk(base, 0)
+        found.sort(key=lambda item: (0 if item[1] == "agilex_raw8" else 1, str(item[0]).lower()))
+        return found
+
     def _read_raw_sidecar(self, dataset_dir: Path) -> dict[int, dict]:
         p = Path(dataset_dir) / "realstack_episodes.jsonl"
         if not p.exists():
