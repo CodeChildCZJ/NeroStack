@@ -636,3 +636,32 @@ def test_flywheel_export_does_not_import_apps_or_hw():
         elif isinstance(node, ast.Import):
             mods.update(a.name for a in node.names)
     assert not {m for m in mods if m.startswith(("realstack.apps", "realstack.hw"))}
+
+
+def test_operator_discard_drops_current_or_previous_teleop_segment():
+    """11-22 DAgger 撤销键 z: 接管中按 = 丢当前段; 交还后按 = 丢刚才那段; 按在太短被跳的段上不误伤前一段。"""
+    src = (["policy"] * 5 + ["teleop"] * 20 + ["policy"] * 5 + ["teleop"] * 15 + ["policy"] * 5
+           + ["teleop"] * 12 + ["policy"] * 3 + ["teleop"] * 4 + ["policy"] * 5)
+    # 段: (5,24) (30,44) (50,61) 短段 (65,68)
+    run = _synthetic(src)
+    p = plan_run(run, "commanded_t", "teleop", "lerobot16", 10, discards=[])
+    assert [(int(s.ticks[0]), int(s.ticks[-1])) for s in p.segments] == [(5, 24), (30, 44), (50, 61)]
+    p = plan_run(run, "commanded_t", "teleop", "lerobot16", 10, discards=[40])   # 接管中按
+    assert [int(s.ticks[0]) for s in p.segments] == [5, 50]
+    p = plan_run(run, "commanded_t", "teleop", "lerobot16", 10, discards=[47, 48])  # 交还后连按两次
+    assert [int(s.ticks[0]) for s in p.segments] == [50]
+    assert [x["reason"] for x in p.skipped if x["reason"] == "operator_discarded"] == ["operator_discarded"] * 2
+    p = plan_run(run, "commanded_t", "teleop", "lerobot16", 10, discards=[70])   # 按在短段之后: 丢短段, 不动 (50,61)
+    assert [int(s.ticks[0]) for s in p.segments] == [5, 30, 50]
+    p = plan_run(run, "commanded_t", "teleop", "lerobot16", 10, discards=[2])    # 还没接管过: 无效
+    assert len(p.segments) == 3
+
+
+def test_discard_ticks_reads_events(tmp_path):
+    from realstack.flywheel.export import discard_ticks
+    ev = [{"tick": 10, "kind": "intervention", "data": {"action": "takeover"}},
+          {"tick": 33, "kind": "intervention", "data": {"action": "discard_last"}},
+          {"tick": 40, "kind": "chunk", "data": {}}]
+    (tmp_path / "events.jsonl").write_text("\n".join(json.dumps(e) for e in ev) + "\nnot json\n", encoding="utf-8")
+    assert discard_ticks(tmp_path) == [33]
+    assert discard_ticks(tmp_path / "nope") == []

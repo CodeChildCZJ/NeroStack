@@ -68,7 +68,8 @@ class Arbiter:
     def __init__(self, sources: dict, active: Source, state: SafetyState, hold_after: int = 3,
                  sink: EventSink | None = None, dt: float | None = None, teleop_blend_s: float = 0.5,
                  teleop_align_tol_rad: float | None = math.radians(5.0),
-                 teleop_align_tol_grip_m: float | None = 0.010, pending_ttl_s: float | None = 10.0):
+                 teleop_align_tol_grip_m: float | None = 0.010, pending_ttl_s: float | None = 10.0,
+                 teleop_align_grip_ref: str = "reading"):
         self.sources = dict(sources)
         self.sources.setdefault(Source.HOLD, HoldSource())
         if active not in self.sources:
@@ -87,6 +88,9 @@ class Arbiter:
         self.teleop_blend_s = float(teleop_blend_s)
         self.teleop_align_tol_rad = teleop_align_tol_rad
         self.teleop_align_tol_grip_m = teleop_align_tol_grip_m
+        if teleop_align_grip_ref not in ("reading", "command"):
+            raise ConfigError(f"teleop_align_grip_ref must be reading|command, got {teleop_align_grip_ref!r}")
+        self.teleop_align_grip_ref = teleop_align_grip_ref   # 11-22: command = 夹爪对齐比"最后下发目标" (见 grip_align_ref)
         self.pending_ttl_s = pending_ttl_s
         self.human_tick: int | None = None          # 本拍输出由人驱动 (TELEOP / 朝 TELEOP 的 BLEND): 修饰器放行
         self._last_sent: JointTarget | None = None  # 最后实际下发目标 (混合 from)
@@ -134,6 +138,13 @@ class Arbiter:
         self._say(f"切换到 {to.value} 被拒: {reason}" + (f" ({extra})" if extra else ""))
         return False
 
+    def grip_align_ref(self) -> float | None:
+        """夹爪对齐 / 主臂扳机跟随的参考 (m): command 模式 = 最后实际下发的夹爪目标 (防接管瞬间命令跳变: 夹着东西时
+        实测比命令宽, 比实测会让接管后命令变松); 没下发过 / reading 模式 -> None (= 用从臂实测)。"""
+        if self.teleop_align_grip_ref != "command" or self._last_sent is None or self._last_sent.gripper is None:
+            return None
+        return float(self._last_sent.gripper)
+
     def _misaligned(self, to: Source, tol: float | None, tol_grip: float | None, force: bool, snap) -> bool:
         """切到 TELEOP 前的对齐检查 (关节 + 夹爪, P3-R2); 不通过时 emit teleop_misaligned 并返回 True。"""
         if to is not Source.TELEOP or force or (tol is None and tol_grip is None):
@@ -151,7 +162,7 @@ class Arbiter:
                 err = float(src.leader_error(snap))
                 d["err_deg"] = math.degrees(err)
             if tol_grip is not None:
-                gerr = float(src.gripper_error(snap))
+                gerr = float(src.gripper_error(snap, self.grip_align_ref()))
                 d["grip_err_mm"] = None if math.isnan(gerr) else gerr * 1000.0
         except HardwareError as e:
             d["error"] = str(e)

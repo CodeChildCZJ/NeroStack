@@ -344,6 +344,7 @@ def _basic_keymap() -> dict:
         "h": ("hold", {}), "g": ("resume", {}), "x": ("clear", {}),
         "t": ("takeover", {}), "b": ("handback", {}),  # Plan 3 T5: 人工接管 / 交还策略 (Arbiter.on_intervention)
         "a": ("align", {}),  # 11-19 主臂镜像: 未接管时让主臂重新自动对到从臂姿态 (没开镜像 = 无效键)
+        "z": ("discard_last", {}),  # 11-22 DAgger: 撤销最近一段接管 (只记事件, 导出时丢; 接管中按 = 丢当前段)
     }
 
 
@@ -389,6 +390,10 @@ class LeaderMirrorCfg(_Base):
     # (从臂 SAFE_HOME 125.7 / 95.9 在外)。跟随 / 收敛目标先裁到这里, 收敛误差也对裁剪后目标算 (否则每次接管白等超时)。
     grip_force_n: float = Field(default=1.0, gt=0, le=5, allow_inf_nan=False)       # 主臂扳机受控力 (11-19 实测 1 N 够)
     converge_tol_grip_mm: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # 11-22 czj (DAgger): 主臂扳机跟随 + 接管夹爪对齐的参考。command = 从臂最后下发的夹爪目标 (夹着东西时模型给 ~7 mm,
+    #   接管后扳机停在 7 mm, 人不用捏就保持夹紧, 交接那一刻命令也不跳); reading = 从臂实测 (旧行为: 夹着充电头扳机停在
+    #   ~19 mm, 接管后命令只比读数窄 2 mm -> 标签夹不紧, 实测 dag_s1_04 4 段对准全是这样)。没下发过目标时退回实测。
+    grip_ref: Literal["command", "reading"] = "command"
     # 11-21: 补全七个关节 (11-19 leader-probe 实测主臂固件限位), 并加下限。之前只裁 j4/j7 上限, 主臂 j2 跟到 -100.7 (限位 ±100);
     #   主臂停在自己限位外时固件拒绝 set_leader_mode, 断电重启也切不回零力拖动 (doctor --fix-leader 会先收回限位内)。
     leader_max_deg: dict[str, float] = Field(default_factory=lambda: {

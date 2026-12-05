@@ -212,19 +212,50 @@ def parse_gripper_arg(text: str) -> float | None:
     return v * GRIP_OPEN_MM
 
 
+GRIP_FAULT_KEYS = ("driver_error_status", "motor_overheating", "driver_overheating", "driver_overcurrent",
+                   "voltage_too_low")
+
+
+def grip_faults(h: dict | None) -> list[str]:
+    return [] if h is None else [k for k in GRIP_FAULT_KEYS if h.get(k)]
+
+
+def ensure_gripper_healthy(gripper, force_reset: bool = False, sleep=None) -> bool:
+    """11-23: 夹爪电机过热 -> 驱动报错并自锁 disable, 之后开合命令全被忽略 (看起来就是"夹爪不动")。
+    有报错 (或 force_reset) -> 打印原因并 reset_gripper 清掉, 再读一次核对。驱动不支持 health 的 (假夹爪) 直接 True。"""
+    import time as _t
+    sleep = sleep or _t.sleep
+    if not hasattr(gripper, "health"):
+        return True
+    h = gripper.health()
+    bad = grip_faults(h)
+    print(f"[gripper] 驱动状态: {h}")
+    if not bad and not force_reset:
+        return True
+    if bad:
+        print(f"[gripper] 驱动报错 {bad} -> 清报错 (过热的话先让它凉 10 分钟, 并别让夹爪长时间夹着东西使劲)")
+    gripper.reset()
+    sleep(1.0)
+    h2 = gripper.health()
+    left = grip_faults(h2)
+    print(f"[gripper] 清完: {h2}" + ("" if not left else f"  仍有 {left}: 等它凉下来再跑一次 realstack gripper reset; 还不行夹爪断电重启"))
+    return not left
+
+
 def gripper_main(argv: list[str], session_factory=None) -> int:
     """只动夹爪 (不动臂): open / close / <mm>。2026-11-11 上机加: run 结束时夹爪夹着东西, home 会把夹爪也闭上
     (SAFE_HOME 夹爪 0.45 mm), 需要先单独张开。连接 = BRINGUP_INFER (同 home), 不发任何关节指令。"""
     ap = _profile_parser("realstack gripper", "只动夹爪: 0 = 闭合 / 1 = 全开 / 0~1 按比例 / 40mm = 指定毫米")
-    ap.add_argument("action", help="0 (闭) | 1 (全开 76 mm) | 0.5 (半开) | open | close | 40mm")
+    ap.add_argument("action", help="0 (闭) | 1 (全开 76 mm) | 0.5 (半开) | open | close | 40mm | reset (只清驱动报错, 不动)")
     ap.add_argument("--wait", type=float, default=2.0, help="(已不用: 现在下发后读回核对, 没动会重发, 最多 4 s)")
     a = ap.parse_args(argv)
     profile = _load(a)
-    width_mm = parse_gripper_arg(a.action)
-    if width_mm is None:
+    do_reset = a.action.strip().lower() == "reset"
+    width_mm = None if do_reset else parse_gripper_arg(a.action)
+    if width_mm is None and not do_reset:
         print(f"[gripper] 不认识 {a.action!r}: 用 0 (闭) / 1 (开) / 0~1 比例 / open / close / 毫米数如 40mm")
         return 2
-    if not 0.0 <= width_mm <= 100.0:
+    if not do_reset and not 0.0 <= width_mm <= 100.0:
         print(f"[gripper] 开口 {width_mm} mm 超范围 [0, 100]")
         return 2
     clock = MonotonicClock()
@@ -237,6 +268,10 @@ def gripper_main(argv: list[str], session_factory=None) -> int:
         if session.gripper is None:
             print("[gripper] 这个 profile 没有夹爪")
             return 1
+        if not ensure_gripper_healthy(session.gripper, force_reset=do_reset):
+            return 1
+        if do_reset:
+            return 0
         from realstack.control.home import HomeMover, read_gripper_wait
         before = read_gripper_wait(session.gripper, clock)
         hm = HomeMover(session.arm, session.gripper, profile.hardware.gripper_force_n, clock)

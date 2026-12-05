@@ -192,7 +192,7 @@ class VlaPlanner:
         cls, runtime, evidence, *, accel=20.0, jerk=800.0, core=None, use_length=8
     ):
         """Use the gate's measured table and SDK speed, never MoveIt speed caps."""
-        from nero_loom.vendor_feedback import SDK_REVISION, vla_velocity_caps
+        from nero_runtime.vendor_limits import SDK_REVISION, vla_velocity_caps
 
         if (
             runtime.get("joint_limits_source") != "firmware_file"

@@ -30,7 +30,8 @@ def test_default_keymap_is_basic_only():
     """czj 2026-11-09: 默认只要 h 停 / g 恢复 (+ x 清故障, t/b DAgger 接管交还), 诊断键不在默认里。"""
     km = InterventionCfg().keymap
     assert {k: v[0] for k, v in km.items()} == {"h": "hold", "g": "resume", "x": "clear",
-                                                "t": "takeover", "b": "handback", "a": "align"}   # a: 11-19 主臂镜像对齐
+                                                "t": "takeover", "b": "handback", "a": "align",   # a: 11-19 主臂镜像对齐
+                                                "z": "discard_last"}   # z: 11-22 DAgger 撤销最近一段接管
 
 
 def test_explicit_keymap_wins_over_preset():
@@ -58,10 +59,10 @@ def test_diagnostic_keymap_covers_legacy_client_b():
 
 
 def test_poll_maps_keys_to_events():
-    evs = _src([["k", "h", "z"]]).poll()
+    evs = _src([["k", "h", "q"]]).poll()
     assert [e.action for e in evs] == ["bias", "hold", "unmapped"]
     assert evs[0].data == {"axis": "j7", "sign": 1} and evs[0].key == "k" and evs[0].t == 3.0
-    assert evs[2].key == "z" and evs[2].data == {}
+    assert evs[2].key == "q" and evs[2].data == {}
 
 
 def test_poll_empty_and_per_tick_drain():

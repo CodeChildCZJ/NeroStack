@@ -189,3 +189,56 @@ def write_csv(data: RunData, path, dt_nominal: float = 1 / 30) -> None:
 
 def report_json(rep: dict) -> str:
     return json.dumps(rep, ensure_ascii=False, default=str, indent=2)
+
+
+def chunk_report(run_dir) -> dict | None:
+    """11-23: 推理 chunk 评估 (只读 events.jsonl + telemetry source): 往返延迟 / 断供 / RTC 迟到拼接跳变。
+    策略驱动拍 = source in (policy, starved); 断供拍 = starved (新 chunk 没到, 臂停等)。没有 chunk 事件 -> None。"""
+    import json
+    p = Path(run_dir)
+    ev = p / "events.jsonl"
+    if not ev.is_file():
+        return None
+    rtt, late_jump, n_late = [], [], 0
+    for line in ev.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        k, d = e.get("kind"), e.get("data") or {}
+        if k == "chunk" and d.get("rtt_ms") is not None:
+            rtt.append(float(d["rtt_ms"]))
+        elif k == "rtc_late":
+            n_late += 1
+            if d.get("jump") is not None:
+                late_jump.append(float(d["jump"]))
+    if not rtt:
+        return None
+    pol = starved = None
+    tel = p / "telemetry.npz"
+    if tel.is_file():
+        with np.load(tel, allow_pickle=False) as z:
+            if "source" in z.files:
+                s = np.asarray(z["source"]).astype(str)
+                starved = int((s == "starved").sum())
+                pol = int(((s == "policy") | (s == "starved")).sum())
+    r = np.asarray(rtt)
+    return {"n_chunks": len(r), "rtt_p50": float(np.median(r)), "rtt_p90": float(np.percentile(r, 90)),
+            "rtt_max": float(r.max()), "policy_ticks": pol, "starved_ticks": starved,
+            "starved_ratio": None if not pol else starved / pol, "rtc_late": n_late,
+            "late_jump_p50": float(np.median(late_jump)) if late_jump else None,
+            "late_jump_max": float(max(late_jump)) if late_jump else None}
+
+
+def chunk_markdown(c: dict | None) -> str:
+    if c is None:
+        return "## 推理 chunk\n- N/A (没有 chunk 事件)\n"
+    sr = "N/A" if c["starved_ratio"] is None else f"{c['starved_ratio'] * 100:.0f}%"
+    verdict = ("正常" if c["rtt_p50"] < 300 and (c["starved_ratio"] or 0) < 0.05 else
+               "偏慢: 断供多, 动作会停顿 / 拼接跳变, 这次的成败不宜算进模型对比")
+    L = ["## 推理 chunk (延迟 / 断供 / 拼接)",
+         f"- chunk 数 {c['n_chunks']}, 往返延迟 p50/p90/max: {c['rtt_p50']:.0f} / {c['rtt_p90']:.0f} / {c['rtt_max']:.0f} ms",
+         f"- 断供 (新 chunk 没到, 臂停等): {c['starved_ticks']}/{c['policy_ticks']} 策略拍 = {sr}",
+         f"- RTC 迟到拼接 {c['rtc_late']} 次, 拼接跳变 p50/max: {_f(c['late_jump_p50'], 1)} / {_f(c['late_jump_max'], 1)} deg",
+         f"- 判断: {verdict}"]
+    return "\n".join(L) + "\n"

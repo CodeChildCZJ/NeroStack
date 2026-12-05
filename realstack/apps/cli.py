@@ -23,11 +23,14 @@ USAGE = """用法: python -m realstack <命令> [参数]
   collect  采集 (--profile collect_linkage|collect_software --dataset-dir; space/s/backspace/esc)
   export   rollout 导出 (--runs --out --format --convention --segments --task)
   gravity-check  重力模型上机验证 (从臂慢速走安全姿态, 采静态力矩对比 URDF 模型; --fake 演练 / --compare 离线)
+  rlt-collect  DAgger+RLT 合一采集 (= nero_rlt.collect): rlt-collect t1 --port 9246; 1 抓成 / 2 插成 / f 失败
+  rlt      RLT actor 推理 (= nero_rlt.rlt_run): rlt --mode held-shadow | evaluation (先开 18505 隧道)
   gripper  只动夹爪: 0 闭 / 1 开 / 0~1 比例 / 40mm (不动臂; home 会把夹爪闭上, 夹着东西时先 open)
   zero-g   MIT + 重力前馈: 自检前馈/阻尼方向后逐档降刚度到零重力手拖 (--fake 演练)
   leader-probe  主臂 零力拖动<->受控 切换探针 (主臂镜像可行性; 每步 Enter 确认, 从臂只读)
   doctor   上机体检: CAN / 主臂模式 / 相机 / server / USB 暂停, 每项给修复指令 (--fix-leader --reset-can --port)
   cam-service  常驻相机服务: 独占相机 + 预览窗口, 其他命令自动从它取帧 (--profile --no-view; 互斥, 只能起一个)
+  dagger   DAgger 采集: tag 自动编号 + 任务预设 + z 撤销接管段 + 结束问保留/丢 (dagger s1 [--task socket|block --port])
   view-raw 看原始采集数据 (两路相机 + 夹爪/高度), 标坏条/裁剪; --apply [--yes] 挪到 <批次>__rejected/
 
 用 python -m realstack <命令> --help 查看各命令参数。"""
@@ -48,6 +51,33 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "home":
         from realstack.apps.ops import home_main
         return home_main(rest)
+    if cmd in ("rlt-collect", "rlt"):   # 可选扩展包 nero_rlt (优先直接 import 已安装包, 否则读 NERO_RLT_ROOT)
+        import importlib
+        import os as _os
+        import sys as _sys
+        from pathlib import Path as _P
+        mod_name = "nero_rlt.collect" if cmd == "rlt-collect" else "nero_rlt.rlt_run"
+        try:
+            mod = importlib.import_module(mod_name)
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("nero_rlt", mod_name):
+                raise
+            env_root = _os.environ.get("NERO_RLT_ROOT")
+            if env_root:
+                nr = _P(env_root).expanduser().resolve()
+                if (nr / "nero_rlt").is_dir() and str(nr) not in _sys.path:
+                    _sys.path.insert(0, str(nr))
+                    mod = importlib.import_module(mod_name)
+                else:
+                    print(f"[{cmd}] NERO_RLT_ROOT 未包含 nero_rlt 包: {nr}", file=sys.stderr)
+                    return 2
+            else:
+                print(
+                    f"[{cmd}] 未安装可选扩展包 nero_rlt。请先 pip install -e <nero_rlt> 或设置 NERO_RLT_ROOT。",
+                    file=sys.stderr,
+                )
+                return 2
+        return mod.main(rest)
     if cmd == "gripper":
         from realstack.apps.ops import gripper_main
         return gripper_main(rest)
@@ -75,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "collect":
         from realstack.apps.collect import collect_main
         return collect_main(rest)
+    if cmd == "dagger":
+        from realstack.apps.dagger_run import main as dagger_main
+        return dagger_main(rest)
     if cmd == "export":
         from realstack.apps.export_cli import export_main
         return export_main(rest)

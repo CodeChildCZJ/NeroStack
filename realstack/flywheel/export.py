@@ -361,8 +361,35 @@ def _runs_of(mask: np.ndarray) -> list[tuple[int, int]]:
     return out
 
 
+def discard_ticks(run_dir: Path) -> list[int]:
+    """events.jsonl 里操作员按 z (action discard_last) 的拍号, 按时间顺序; 没文件 / 坏行 -> 忽略。"""
+    p = Path(run_dir) / "events.jsonl"
+    out = []
+    if not p.is_file():
+        return out
+    for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            e = json.loads(line)
+        except Exception:
+            continue
+        if e.get("kind") == "intervention" and (e.get("data") or {}).get("action") == "discard_last":
+            out.append(int(e.get("tick", -1)))
+    return out
+
+
+def apply_discards(starts: list[int], ticks: list[int]) -> set[int]:
+    """每次撤销丢"已开始 (起点 <= 按键拍) 且还没丢的段里最晚开始的那段" = 接管中按丢当前段, 交还后按丢刚才那段;
+    连按 n 次往前丢 n 段。返回被丢段的下标。"""
+    gone: set[int] = set()
+    for d in ticks:
+        cand = [i for i, s in enumerate(starts) if s <= d and i not in gone]
+        if cand:
+            gone.add(max(cand, key=lambda i: starts[i]))
+    return gone
+
+
 def plan_run(run: RunInput, convention: str, segments: str, fmt: str, min_segment_frames: int,
-             include_fault: bool = False) -> RunPlan:
+             include_fault: bool = False, discards: list[int] | None = None) -> RunPlan:
     tel = run.tel
     T = run.n_ticks
     source = np.asarray(tel.get("source", np.array(["policy"] * T))).astype(str)
@@ -403,6 +430,17 @@ def plan_run(run: RunInput, convention: str, segments: str, fmt: str, min_segmen
                                  "tick_end": int(tel["tick"][b - 1]), "frames": int(n), "reason": reason})
             continue
         plan.segments.append(Segment(ticks=ticks, label_rows=rows))
+    if segments == "teleop":  # 11-22 DAgger 撤销键 z: 只作用于接管段 (all 模式是整条 rollout, 不按段撤)
+        d = discard_ticks(run.dir) if discards is None else list(discards)
+        all_starts = [int(tel["tick"][a]) for a, _ in _runs_of(ok)]  # 含太短被跳的段: 撤销按到短段上不误伤前一段
+        gone_starts = {all_starts[i] for i in apply_discards(all_starts, d)}
+        gone = {i for i, s in enumerate(plan.segments) if int(tel["tick"][s.ticks[0]]) in gone_starts}
+        for i in sorted(gone):
+            s = plan.segments[i]
+            plan.skipped.append({"run_dir": str(run.dir), "tick_start": int(tel["tick"][s.ticks[0]]),
+                                 "tick_end": int(tel["tick"][s.ticks[-1]]), "frames": int(len(s.ticks)),
+                                 "reason": "operator_discarded"})
+        plan.segments = [s for i, s in enumerate(plan.segments) if i not in gone]
     return plan
 
 

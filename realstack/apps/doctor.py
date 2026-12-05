@@ -149,6 +149,8 @@ def check_can(fix_leader: bool) -> bool:
     st, d = classify_can(rc, _tagged(out, "SCAN"))
     if st == "ok":
         lead = [c for c, r in d.items() if r == "leader"][0]
+        global FOLLOWER_CH
+        FOLLOWER_CH = [c for c, r in d.items() if r == "follower"][0]
         _say(True, "CAN", f"主臂 ch{lead} (零力拖动) / 从臂 ch{[c for c, r in d.items() if r == 'follower'][0]}")
         return True
     if st == "adapter_bad":
@@ -181,6 +183,49 @@ def check_can(fix_leader: bool) -> bool:
     _say(False, "CAN", f"状态 {st}: {d} {'' if rc == 0 else out[-300:]}",
          "拔插两个适配器后重跑 doctor")
     return False
+
+
+FOLLOWER_CH: str | None = None
+_GRIP = """
+import sys, time, json
+from pyAgxArm import AgxArmFactory, ArmModel, NeroFW, create_agx_arm_config
+r = AgxArmFactory.create_arm(create_agx_arm_config(robot=ArmModel.NERO, firmeware_version=NeroFW.V112,
+                                                   interface='agx_cando', channel=sys.argv[1]))
+r.connect(); time.sleep(0.5)
+e = r.init_effector(r.OPTIONS.EFFECTOR.AGX_GRIPPER)
+g = None
+for _ in range(10):
+    time.sleep(0.2); g = e.get_gripper_status()
+    if g is not None: break
+if g is None: print('GRIP=null')
+else:
+    f = g.msg.foc_status
+    k = ('driver_enable_status', 'driver_error_status', 'motor_overheating', 'driver_overheating', 'driver_overcurrent', 'voltage_too_low')
+    d = {x: bool(getattr(f, x, False)) for x in k}; d['width_mm'] = round(1000 * g.msg.value, 1)
+    print('GRIP=' + json.dumps(d))
+"""
+
+
+def classify_gripper(d: dict | None) -> tuple[bool | None, str]:
+    """-> (ok, 文本)。只读: 有驱动报错 = FAIL (开合命令会被忽略); 未使能但无报错 = OK (第一次下发命令会使能)。"""
+    if d is None:
+        return None, "读不到夹爪状态"
+    bad = [k for k in ("driver_error_status", "motor_overheating", "driver_overheating", "driver_overcurrent",
+                       "voltage_too_low") if d.get(k)]
+    if bad:
+        return False, f"驱动报错 {bad}, 使能={d.get('driver_enable_status')}, 开口 {d.get('width_mm')} mm"
+    return True, f"无报错, 使能={d.get('driver_enable_status')}, 开口 {d.get('width_mm')} mm"
+
+
+def check_gripper() -> bool:
+    if FOLLOWER_CH is None:
+        return True   # CAN 没过, 已经报了
+    rc, out = _py(_GRIP, [FOLLOWER_CH])
+    ok, msg = classify_gripper(_tagged(out, "GRIP") if rc == 0 else None)
+    _say(ok, "从臂夹爪", msg, "" if ok is not False else
+         "python -m realstack gripper reset   (清驱动报错; 过热的话先凉 10 分钟)\n"
+         "清完 python -m realstack gripper 1 试开合; 反复过热 = 夹爪长时间夹着东西使劲, 别让它夹着停")
+    return ok is not False
 
 
 def check_cameras() -> bool:
@@ -259,6 +304,7 @@ def doctor_main(argv: list[str]) -> int:
         reset_can()
         time.sleep(2.0)
     ok = check_can(a.fix_leader)
+    ok = check_gripper() and ok
     ok = check_cameras() and ok
     if a.port:
         ok = check_server(a.port) and ok

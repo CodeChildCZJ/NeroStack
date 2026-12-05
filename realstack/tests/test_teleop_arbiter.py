@@ -713,3 +713,27 @@ def test_bias_pressed_during_teleop_applies_after_handback_with_ramp():
         np.testing.assert_array_equal(r.target_q, leader.q)   # 接管中不叠偏置
     j7 = [r.target_q[6] for r in rec.ticks[8:11]]
     assert j7 == [pytest.approx(3 * DEG), pytest.approx(5 * DEG), pytest.approx(5 * DEG)]
+
+
+# ================================================================ 11-22 夹爪对齐参考 = 最后下发命令
+def test_grip_ref_command_aligns_against_last_sent_not_reading():
+    """夹着充电头: 模型命令 7 mm, 实测 19 mm。command 模式下主臂扳机在 7 mm 即可接管 (命令不跳);
+    reading 模式 (旧) 下同样的主臂会被拒 (差 12 mm > 10 mm)。"""
+    q0 = np.zeros(7)
+    for mode, ok in (("command", True), ("reading", False)):
+        leader = FakeLeader(q0, grip=0.007)
+        arb, sink, state, tel, pol = _arb(leader, policy=ScriptPolicy(q=q0, grip=0.007), teleop_align_grip_ref=mode)
+        snap = _snap(q0, grip=0.019)
+        _send(arb, arb.select(0, snap))
+        assert arb.grip_align_ref() == (pytest.approx(0.007) if mode == "command" else None)
+        arb.on_intervention(InterventionEvent(t=0.0, key="t", action="takeover"), 1, snap)
+        assert (arb.active is Source.TELEOP) is ok, mode
+
+
+def test_grip_ref_command_falls_back_to_reading_before_first_send():
+    arb, sink, *_ = _arb(FakeLeader(np.zeros(7), grip=0.05), teleop_align_grip_ref="command")
+    assert arb.grip_align_ref() is None   # 没下发过 -> 用实测 (_snap 默认 0.05, 对齐)
+    arb.on_intervention(InterventionEvent(t=0.0, key="t", action="takeover"), 0, _snap(np.zeros(7)))
+    assert arb.active is Source.TELEOP
+    with pytest.raises(ConfigError):
+        _arb(FakeLeader(np.zeros(7)), teleop_align_grip_ref="bogus")

@@ -393,7 +393,27 @@ class LeaderMirror:
             pass
 
     def close(self, wait: Callable[[float], None] | None = None) -> bool:
-        """退出时尽力切回主臂模式 (主臂留在受控模式会让下次启动的通道识别拒绝)。-> 是否确认切回。"""
+        """退出时尽力切回主臂模式 (主臂留在受控模式会让下次启动的通道识别拒绝)。-> 是否确认切回。
+        11-23 czj: Ctrl+C 时主臂还在受控跟随 -> 直接 set_leader_mode 两次都掉进 "CAN 全静默" (断电 + 等 30 s 才回)。
+        改走运行中一直好用的接管路径: 后台线程还活着就先 request_drag (CONVERGE: 收敛到从臂最后读数、主臂静止) ->
+        TO_DRAG -> DRAG, 等到总线是主臂帧再停线程; 超时 / 卡死才退回旧的直接切。"""
+        sleep = wait or (lambda s: self.clock.sleep_until(self.clock.now() + s))
+        graceful = (self._threaded and not self.hung and self._th is not None and self._th.is_alive()
+                    and self.state in (MirrorState.TRACKING, MirrorState.TO_CONTROLLED, MirrorState.CONVERGE,
+                                       MirrorState.TO_DRAG))
+        if graceful:
+            self.say("[realstack] 退出: 主臂先对齐从臂再切回零力拖动 (几秒, 别动主臂)...")
+            if self.state in (MirrorState.TRACKING, MirrorState.TO_CONTROLLED):
+                self._post("drag")
+            t0 = self.clock.now()
+            limit = self.converge_timeout_s + self.switch_timeout_s + 1.0
+            while self.clock.now() - t0 < limit and not self.hung:
+                if self.state is MirrorState.DRAG and self.bus.mode() == "leader":
+                    self.say("[realstack] 主臂已回零力拖动")
+                    break
+                if self.state is MirrorState.FAULT and not self.recoverable:
+                    break
+                sleep(0.05)
         self._stop_ev.set()
         if self._th is not None:
             self._th.join(timeout=2.0)

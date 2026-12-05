@@ -184,6 +184,8 @@ class ControlLoop:
         st = self.parts.safety_state
         for ev in self.parts.intervention.poll():
             self._emit(tick, "intervention", {"t": ev.t, "key": ev.key, "action": ev.action, "data": ev.data})
+            if ev.action == "discard_last":  # 11-22 DAgger 撤销: 只记事件 (导出按它丢段), 不影响控制
+                print(f"[dagger] 已撤销最近一段接管 (tick {tick}); 导出时丢掉", flush=True)
             try:
                 if ev.action == "hold":
                     st.hold("operator")
@@ -218,7 +220,9 @@ class ControlLoop:
             tol = getattr(arb, "teleop_align_tol_rad", None)
             tolg = getattr(arb, "teleop_align_tol_grip_m", None)
             fq = src.align_ref(snap.arm.value.q) if hasattr(src, "align_ref") else snap.arm.value.q  # 镜像: 同对齐检查口径
-            _, line = format_align_hint(lead.q, fq, src.target_gripper(lead.gripper), snap.arm.value.gripper,
+            gref = arb.grip_align_ref() if hasattr(arb, "grip_align_ref") else None   # 11-22: 与对齐检查同参考
+            _, line = format_align_hint(lead.q, fq, src.target_gripper(lead.gripper),
+                                        snap.arm.value.gripper if gref is None else gref,
                                         None if tol is None else float(np.degrees(tol)),
                                         None if tolg is None else 1000.0 * float(tolg))
             print(line, flush=True)

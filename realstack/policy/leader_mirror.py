@@ -85,7 +85,8 @@ class MirrorCoordinator:
     def on_tick(self, snap, state, arbiter) -> None:
         """每拍 (干预分发之后、HOLD->RUNNING 检测之前) 调用。"""
         m = self.mirror
-        m.step(snap.arm.value.q, getattr(snap.arm.value, "gripper", None))   # 后台模式只投递, 不碰 SDK
+        ref = arbiter.grip_align_ref() if hasattr(arbiter, "grip_align_ref") else None   # 11-22: 跟命令 (见 LeaderMirrorCfg.grip_ref)
+        m.step(snap.arm.value.q, getattr(snap.arm.value, "gripper", None) if ref is None else ref)   # 后台模式只投递, 不碰 SDK
         if m.state.value == "fault":
             if not self._fault_reported:
                 self._fault_reported = True

@@ -30,11 +30,21 @@ def nominal_dt(path: Path) -> float:
 
 def analyze_main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="realstack analyze", description="运行分析: 时序/交接跳变/漂移/安全触发")
-    ap.add_argument("path", help="RunRecord 目录 或 旧 traj_*.npz")
+    ap.add_argument("path", help="RunRecord 目录 / 旧 traj_*.npz / latest (最近一次)")
     ap.add_argument("--csv", default=None, help="逐拍派生量 CSV 输出路径")
     ap.add_argument("--dt", type=float, default=None,
                     help="名义控制周期 (s); 缺省 = RunRecord meta 里 profile.control.hz 的倒数, 读不到再用 1/30")
     a = ap.parse_args(argv)
+    if a.path == "latest":   # 最近一次 run (runs/ 和 runs/_discarded/ 里按目录名时间最新)
+        from realstack.apps.dagger_run import default_runs_root
+        root = default_runs_root()
+        cands = [d for r in (root, root / "_discarded") if r.is_dir() for d in r.iterdir()
+                 if d.is_dir() and d.name[:8].isdigit() and (d / "telemetry.npz").is_file()
+                 and (d / "telemetry.npz").stat().st_size > 1024]   # 启动期失败的 run 只有空 telemetry
+        if not cands:
+            print(f"{root} 下没有带 telemetry 的 run", file=sys.stderr)
+            return 2
+        a.path = str(max(cands, key=lambda d: d.name))
     if not Path(a.path).exists():
         print(f"路径不存在: {a.path}", file=sys.stderr)
         return 2
@@ -42,6 +52,8 @@ def analyze_main(argv: list[str]) -> int:
         a.dt = nominal_dt(Path(a.path))
     d = load_run_any(a.path)
     print(analyze.report_markdown(analyze.report(d, a.dt)))
+    if Path(a.path).is_dir():
+        print(analyze.chunk_markdown(analyze.chunk_report(a.path)))
     if a.csv:
         analyze.write_csv(d, a.csv, a.dt)
         print(f"CSV -> {a.csv}")

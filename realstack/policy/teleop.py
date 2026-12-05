@@ -82,10 +82,11 @@ class TeleopSource:
         fq = self.align_ref(snap.arm.value.q)
         return float(np.max(np.abs(lq - fq)))
 
-    def gripper_error(self, snap: SensorSnapshot) -> float:
-        """|target_gripper(leader) − follower 实测夹爪| (m); 任一方无夹爪读数 -> NaN (调用方按未对齐拒绝)。"""
+    def gripper_error(self, snap: SensorSnapshot, ref: float | None = None) -> float:
+        """|target_gripper(leader) − 参考| (m); 参考默认 = follower 实测夹爪, 给 ref (11-22: 从臂最后下发的夹爪目标) 则比它;
+        任一方没有值 -> NaN (调用方按未对齐拒绝)。"""
         lg = self.target_gripper(self.read().gripper)
-        fg = snap.arm.value.gripper
+        fg = snap.arm.value.gripper if ref is None else ref
         if lg is None or fg is None:
             return math.nan
         return abs(lg - float(fg))
@@ -117,4 +118,6 @@ def arbiter_teleop_kwargs(profile) -> dict:
     t = profile.teleop
     return {"dt": 1.0 / float(profile.control.hz), "teleop_blend_s": t.blend_s,
             "teleop_align_tol_rad": math.radians(t.align_tol_deg),
-            "teleop_align_tol_grip_m": t.align_tol_gripper_mm / 1000.0, "pending_ttl_s": t.pending_ttl_s}
+            "teleop_align_tol_grip_m": t.align_tol_gripper_mm / 1000.0, "pending_ttl_s": t.pending_ttl_s,
+            "teleop_align_grip_ref": (profile.teleop.leader_mirror.grip_ref
+                                      if profile.teleop.leader_mirror.enabled else "reading")}

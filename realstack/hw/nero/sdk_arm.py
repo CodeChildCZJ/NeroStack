@@ -306,8 +306,40 @@ class NeroSdkGripper:
         force = getattr(gs.msg, "force", None)
         self.last_status = {"width_m": width, "force_n": None if force is None else float(force),
                             "mode": mode, "rx": ev}
+        self._watch_fault(gs.msg)
         return width
+
+    _GRIP_FAULTS = ("driver_error_status", "motor_overheating", "driver_overheating", "driver_overcurrent")
+
+    def _watch_fault(self, msg) -> None:
+        """驱动过热自锁后夹爪静默不动 (读数冻住, 命令照发), 每次进入故障打印一次提示, 不改控制。"""
+        f = getattr(msg, "foc_status", None)
+        bad = [] if f is None else [k for k in self._GRIP_FAULTS if getattr(f, k, False)]
+        was = getattr(self, "_fault_seen", False)
+        if bad and not was:
+            print(f"[realstack] !!! 从臂夹爪驱动报错 {bad}: 夹爪现在不会动 (读数冻住)。按 h 停 -> 结束后让它凉 10 分钟 -> "
+                  "python -m realstack gripper reset", flush=True)
+        self._fault_seen = bool(bad)
 
     def write(self, width_m: float, force_n: float | None = None) -> None:
         f = self.force_n if force_n is None else force_n
         self._eff().move_gripper_m(value=max(0.0, float(width_m)), force=f)
+
+    def health(self) -> dict | None:
+        """驱动状态 (电机过热后驱动自锁 disable, 下发命令不动也不报错)。读不到 -> None。"""
+        try:
+            gs = self._eff().get_gripper_status()
+        except Exception:
+            return None
+        if gs is None or gs.msg is None:
+            return None
+        f = gs.msg.foc_status
+        keys = ("driver_enable_status", "driver_error_status", "motor_overheating", "driver_overheating",
+                "driver_overcurrent", "voltage_too_low", "sensor_status")
+        out = {k: bool(getattr(f, k, False)) for k in keys}
+        out["width_mm"] = round(1000.0 * float(gs.msg.value), 1)
+        return out
+
+    def reset(self) -> bool:
+        """清夹爪驱动报错 (SDK reset_gripper)。不发开合命令; 之后第一次 write 会重新使能。"""
+        return bool(self._eff().reset_gripper())

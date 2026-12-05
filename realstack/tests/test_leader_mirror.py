@@ -504,3 +504,49 @@ def test_leader_mirror_limits_full_table_min_and_margin():
     assert np.isclose(out[3, 1], 104.0)                                         # j4: 从臂 104 比主臂 122.5 更紧
     assert np.isclose(out[6, 1], 89.5) and np.isclose(out[6, 0], -89.5)
     assert np.isclose(out[5, 0], -41.5)                                         # j6 下限 -42 + 0.5
+
+
+def test_coordinator_trigger_follows_command_ref_when_arbiter_gives_one():
+    """11-22: 仲裁器给夹爪参考 (= 最后下发命令 7 mm) 时主臂扳机跟它, 不跟从臂实测 19 mm; 没有参考 -> 跟实测。"""
+    seen = []
+
+    class M:
+        state = MirrorState.TRACKING
+        drag_ready = False
+
+        def step(self, q, g):
+            seen.append(g)
+
+        def request_track(self):
+            return False
+
+    co = MirrorCoordinator(M(), say=lambda s: None)
+    st = SafetyState(ListSink(), FakeClock())
+    snap = type("S", (), {"arm": type("A", (), {"value": type("V", (), {"q": Q_F, "gripper": 0.019})()})()})()
+    arb = _Arb()
+    arb.grip_align_ref = lambda: 0.007
+    co.on_tick(snap, st, arb)
+    arb.grip_align_ref = lambda: None
+    co.on_tick(snap, st, arb)
+    co.on_tick(snap, st, _Arb())   # 老仲裁器 (没有该方法)
+    assert seen == [0.007, 0.019, 0.019]
+
+
+def test_threaded_close_from_tracking_converges_then_drag():
+    """11-23: Ctrl+C 时主臂在受控跟随 -> close 走接管同一路径 (CONVERGE -> TO_DRAG -> DRAG), 不再直接 set_leader_mode。"""
+    clock = MonotonicClock()
+    sdk = FakeLeaderSdk(clock, Q_L, switch_delay=0.05, speed=20.0)
+    stop = _th.Event()
+    _pumper(sdk, stop)
+    msgs = []
+    m = LeaderMirror(sdk, clock, say=msgs.append)
+    m.start(period_s=0.005)
+    try:
+        assert m.request_track()
+        assert _wait(lambda: (m.step(Q_F, None), m.state is MirrorState.TRACKING)[1])
+        ok = m.close()
+        assert ok is True and sdk.effective_mode() == "leader"
+        assert any("对齐从臂" in s for s in msgs) and any("已回零力拖动" in s for s in msgs)
+        assert m.last_converge_err_deg is not None and m.last_converge_err_deg < 1.0   # 切前先收敛 (主臂静止在从臂姿态)
+    finally:
+        stop.set()

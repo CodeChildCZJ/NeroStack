@@ -13,10 +13,12 @@
 | `experiments/agilex_route/` | 已有数据转换与训练适配工具，保留原入口 |
 | `tests/`、`realstack/tests/` | 仓库边界检查与机器人离线回归 |
 
-## 两种执行方式
+## 两种执行方式与单向分层
 
-- 纯 VLA、RTC、DAgger：目前仍由 realstack 直接复用厂家 SDK 执行。
-- Agent：外部 Agent 调用本仓库的 ROS 客户端，由 MoveIt/JTC 和厂家驱动执行。
+- 纯 VLA、RTC、DAgger：由 `realstack` 直接复用厂家 SDK 执行；支持可选扩展包 `nero_rlt`（通过 `realstack rlt-collect` / `realstack rlt` 标准导入或 `NERO_RLT_ROOT` 接入，不写死相邻目录）。
+- Agent：外部 Agent 调用本仓库的 `nero_runtime` 客户端，由 `ros2`（MoveIt/JTC + 厂家驱动）执行。
+
+仓库内部严格保持单向依赖：`ros2/nero_loom` → `nero_runtime` → `realstack`。固件限位常量与校验器位于 `nero_runtime.vendor_limits`，由 `nero_runtime` 与 `ros2/nero_loom` 共用，避免纯 Python 运行时反向依赖 ROS 包。
 
 两种方式共用必要的类型、视觉和数据工具，但不合并各自的模型约定。Agent 的同步短块与纯 VLA 的 RTC 长块继续使用各自明确的配置。
 
