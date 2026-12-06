@@ -11,6 +11,7 @@ episode_index/index 列改写 + meta/episodes.jsonl + meta/episodes_stats.jsonl
 `.rewriting.lock` 留在 dataset 根目录,`list_episodes` 拒载并提示用户.
 """
 import json
+import os
 import re
 import shutil
 import sys
@@ -66,15 +67,21 @@ def _classify(issues: list) -> str:
 
 
 def _sorted_ts_files(directory: Path, suffix: str) -> list[tuple[float, Path]]:
-    if not directory.is_dir():
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
         return []
     out: list[tuple[float, Path]] = []
-    for p in directory.iterdir():
-        if p.is_file() and p.suffix.lower() == suffix:
-            try:
-                out.append((float(p.stem), p))
-            except ValueError:
-                continue
+    suf = suffix.lower()
+    for ent in entries:
+        name = ent.name
+        if not name.lower().endswith(suf):
+            continue
+        stem = name[:-len(suf)]
+        try:
+            out.append((float(stem), Path(ent.path)))
+        except ValueError:
+            continue
     out.sort(key=lambda x: x[0])
     return out
 
@@ -792,8 +799,8 @@ class DatasetService:
         # 9. 删 lock
         lock.unlink()
 
-    def get_summary(self, dataset_dir: Path) -> dict:
-        eps = self.list_episodes(dataset_dir)
+    @staticmethod
+    def summarize_episodes(eps: list) -> dict:
         total_frames = sum(e.n_frames for e in eps)
         total_duration = sum(e.duration for e in eps)
         issue_count = sum(1 for e in eps if e.status != "ok")
@@ -806,3 +813,6 @@ class DatasetService:
             "total_duration_s": total_duration,
             "issue_count": issue_count,
         }
+
+    def get_summary(self, dataset_dir: Path) -> dict:
+        return self.summarize_episodes(self.list_episodes(dataset_dir))

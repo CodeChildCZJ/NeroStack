@@ -60,7 +60,7 @@ class DatasetModule(QWidget):
         except Exception as e:
             print(f"[DatasetModule on_enter default ds] {e!r}")
         if self.browser.dataset_dir is not None:
-            self.browser._refresh()
+            self.browser._refresh_async(rescan=not self.browser._combo_populated)
             if self.tabs.currentWidget() is self.stats:
                 self.stats.set_dataset_dir(self.browser.dataset_dir)
 

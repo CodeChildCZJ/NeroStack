@@ -574,6 +574,44 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == 1:
             self.dataset_mod.browser.replay._seek_relative(delta)
 
+    def _check_builtin_webcam_guard(self, purpose: str) -> bool:
+        """打开相机前检查 high/wrist 映射是否误指向笔记本内置摄像头。返回 True = 允许继续。"""
+        try:
+            from realstack.hw.cameras.device_info import check_camera_mapping_safety
+            high_idx = int(self.state.cam_mapping.get("cam_high", 0))
+            wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
+            warns = check_camera_mapping_safety(high_idx, wrist_idx)
+        except Exception:
+            return True
+        if not warns:
+            return True
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("相机映射疑似指向笔记本自带摄像头")
+        box.setText(f"准备{purpose}前检测到相机映射异常:\n\n" + "\n\n".join(warns))
+        btn_cancel = box.addButton("取消（去检查相机/重插线）", QMessageBox.ButtonRole.RejectRole)
+        btn_calib = box.addButton("去相机标定重新指定", QMessageBox.ButtonRole.ActionRole)
+        btn_continue = box.addButton("仍然继续", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(btn_cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_calib:
+            self.sidebar_list.setCurrentRow(2)
+            try:
+                self.tools_mod.tabs.setCurrentWidget(self.tools_mod.cam_calib)
+            except Exception:
+                pass
+            return False
+        return clicked is btn_continue
+
+    def _sync_hw_cam_mapping(self):
+        """将最新 AppState.cam_mapping 同步到 HardwareManager，避免改完映射还要重启 UI。"""
+        self.hw.cam_high_idx = int(self.state.cam_mapping.get("cam_high", 0))
+        self.hw.cam_wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
+        if hasattr(self.hw, "_profile"):
+            self.hw._profile = None
+
     # ──────────────────────────────────────────────────────────────────
     # 只读相机预览（不连 CAN、不使能机械臂）
     # ──────────────────────────────────────────────────────────────────
@@ -584,6 +622,8 @@ class MainWindow(QMainWindow):
             return
         if self._preview_cams:
             self._stop_cam_preview()
+            return
+        if not self._check_builtin_webcam_guard("预览相机"):
             return
         high_idx = int(self.state.cam_mapping.get("cam_high", 0))
         wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
@@ -679,12 +719,10 @@ class MainWindow(QMainWindow):
         self._hw_action("connect")
 
     def _on_cam_calib_request_connect(self):
-        """P2: CamCalib 的 "🔌 标定完成 (重连硬件)" 按钮发来 → 走异步 connect。
-        CamCalib 已自己 release 所有 cam,可以安全走 HardwareManager.connect。
-        若已连接 → reconnect(用户可能改了 cam mapping,需要重启 streamer)。"""
+        """P2: CamCalib 的 "🔌 标定完成 (重连硬件)" 按钮发来 → 同步新映射并走异步 connect。"""
         if self._hw_thread is not None and self._hw_thread.isRunning():
             return
-        # 切到 Capture 模块,用户能立刻看到结果
+        self._sync_hw_cam_mapping()
         try:
             self.sidebar_list.setCurrentRow(0)
         except Exception as e:
@@ -851,6 +889,12 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(
                         f"USB-CAN 未连上,可手动点 '🔌 连接' 重试({err.splitlines()[0][:60]})", 8000
                     )
+                return
+
+        # 连接前检查是否误指向笔记本自带摄像头 (auto-connect 静默路径不弹窗)
+        if action in ("connect", "reconnect") and not silent_on_probe_fail:
+            self._sync_hw_cam_mapping()
+            if not self._check_builtin_webcam_guard("连接硬件"):
                 return
 
         # software_teleop: 连接 = 起 100 Hz 控制环; 写盘器 (打开 dataset, 持 GIL ~1 s) 必须在此之前开好,

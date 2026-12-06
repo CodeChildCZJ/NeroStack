@@ -252,3 +252,60 @@ def test_live_view_preview_cameras_and_undo_last_button(qtbot, tmp_path, monkeyp
     lv.toggle_recording()
     assert not lv.btn_undo_last.isHidden()
     assert lv.btn_undo_last.isEnabled()
+
+
+def test_replay_widget_wall_clock_speed_skips_frames(qtbot, tmp_path):
+    import time
+    ds = _make_raw_dataset(tmp_path)
+    svc = DatasetService()
+    ep0 = svc.list_episodes(ds)[0]
+
+    w = ReplayWidget()
+    qtbot.addWidget(w)
+    w.load_episode_info(ep0)
+    w.fps = 30.0
+    w.speed_slider.setValue(40)   # 4.0x
+    assert w.speed == pytest.approx(4.0)
+    w.toggle_play()
+    # Simulate 0.05s elapsed at 4.0x * 30fps => expects ~6 frames advance (not 1!)
+    w._play_t0 = time.monotonic() - 0.05
+    w._play_frame0 = 0
+    w._tick()
+    assert w.cur_frame >= 5
+    w.stop()
+
+
+def test_async_dataset_browser_refresh_does_not_block(qtbot, tmp_path):
+    from nero_data_ui.modules.dataset.browser import DatasetBrowserTab
+    ds = _make_raw_dataset(tmp_path)
+    tab = DatasetBrowserTab()
+    qtbot.addWidget(tab)
+    tab.dataset_dir = ds
+    tab._combo_populated = True
+    tab._refresh_async(rescan=False)
+    qtbot.waitUntil(lambda: len(tab.episodes) == 2, timeout=5000)
+    assert tab.list_widget.count() == 2
+
+
+def test_builtin_webcam_guard_detects_integrated_camera():
+    from realstack.hw.cameras.device_info import (
+        VideoDeviceInfo, check_camera_mapping_safety, is_builtin_webcam, is_orbbec_camera,
+    )
+    assert is_builtin_webcam("Integrated Camera", r"\\?\usb#vid_174f&pid_2459")
+    assert not is_builtin_webcam("Orbbec DaBai DCW RGB Camera", r"\\?\usb#vid_2bc5&pid_0559")
+    assert is_orbbec_camera("Orbbec DaBai DCW RGB Camera", r"\\?\usb#vid_2bc5&pid_0559")
+
+    devs_one = [
+        VideoDeviceInfo(0, "Integrated Camera", "vid_174f", is_builtin=True, is_orbbec=False),
+        VideoDeviceInfo(1, "Orbbec DaBai DCW RGB Camera", "vid_2bc5", is_builtin=False, is_orbbec=True),
+    ]
+    warns = check_camera_mapping_safety(0, 1, devices=devs_one)
+    assert warns and any("Integrated Camera" in w for w in warns)
+    assert any("1 台 Orbbec" in w for w in warns)
+
+    devs_two = [
+        VideoDeviceInfo(0, "Integrated Camera", "vid_174f", is_builtin=True, is_orbbec=False),
+        VideoDeviceInfo(1, "Orbbec DaBai DCW RGB Camera", "vid_2bc5", is_builtin=False, is_orbbec=True),
+        VideoDeviceInfo(2, "Orbbec DaBai DCW RGB Camera", "vid_2bc5", is_builtin=False, is_orbbec=True),
+    ]
+    assert check_camera_mapping_safety(1, 2, devices=devs_two) == []

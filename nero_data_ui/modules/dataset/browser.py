@@ -14,6 +14,37 @@ from nero_data_ui.modules.dataset.replay_widget import ReplayWidget
 from nero_data_ui.app.paths import DATA_ROOT, ensure_data_root
 
 
+class _DatasetLoadThread(QThread):
+    """后台加载数据集列表 + 扫描目录，避免切换大数据集（如 100 条 parquet）时卡死 UI."""
+
+    loaded = pyqtSignal(int, object, str, list, dict)   # gen, dataset_dir, fmt, episodes, summary
+    locked = pyqtSignal(int, object, str)               # gen, dataset_dir, err
+    failed = pyqtSignal(int, object, str)               # gen, dataset_dir, err
+
+    def __init__(self, service: DatasetService, dataset_dir: Path, gen: int, parent=None):
+        super().__init__(parent)
+        self._service = service
+        self._dataset_dir = Path(dataset_dir)
+        self._gen = int(gen)
+
+    def run(self):
+        ds = self._dataset_dir
+        try:
+            fmt = self._service.detect_format(ds)
+            if fmt == "empty":
+                children = self._service.discover_datasets(ds)
+                if children:
+                    ds = children[0][0]
+                    fmt = children[0][1]
+            eps = self._service.list_episodes(ds)
+            summary = self._service.summarize_episodes(eps)
+            self.loaded.emit(self._gen, ds, fmt, eps, summary)
+        except DatasetRewriteLockedError as e:
+            self.locked.emit(self._gen, ds, str(e))
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(self._gen, ds, f"{type(e).__name__}: {e}")
+
+
 class _DeleteEpisodeThread(QThread):
     """后台执行 delete_episode(重写 meta 涉及多文件 IO,UI 不能阻塞).
 
@@ -52,6 +83,9 @@ class DatasetBrowserTab(QWidget):
         self.recorder = recorder
         self.dataset_dir: Path | None = None
         self.episodes: list[EpisodeInfo] = []
+        self._load_gen: int = 0
+        self._load_threads: list[_DatasetLoadThread] = []
+        self._combo_populated: bool = False
 
         # 顶部 header + 快速切换下拉框（自动发现 raw 和 LeRobot 数据集）
         self.header_label = QLabel("未选择数据集")
@@ -179,10 +213,10 @@ class DatasetBrowserTab(QWidget):
         chosen = Path(data)
         if self.dataset_dir is None or chosen.resolve() != self.dataset_dir.resolve():
             self.dataset_dir = chosen
-            self._refresh(rescan=False)
+            self._refresh_async(rescan=False)
 
     def _on_refresh_clicked(self):
-        self._refresh(rescan=True)
+        self._refresh_async(rescan=True)
 
     def _on_open(self):
         ensure_data_root()
@@ -194,47 +228,81 @@ class DatasetBrowserTab(QWidget):
         if not d:
             return
         chosen = Path(d)
-        # 若用户选了父目录 (如 raw/ 或 raw/socket/), 自动发现内部子数据集并切到第一个
         if self.service.detect_format(chosen) == "empty":
             children = self.service.discover_datasets(chosen)
             if children:
                 self.dataset_dir = children[0][0]
                 self._populate_dataset_combo(extra_roots=[chosen])
-                self._refresh(rescan=False)
+                self._refresh_async(rescan=False)
                 return
         self.dataset_dir = chosen
         self._populate_dataset_combo(extra_roots=[chosen.parent])
-        self._refresh(rescan=False)
+        self._refresh_async(rescan=False)
 
-    def _refresh(self, rescan: bool = True):
-        if rescan:
+    def _refresh_async(self, rescan: bool = False):
+        """异步加载当前 dataset_dir，主线程不卡顿；连续切换时旧结果按 generation 丢弃。"""
+        if rescan or not self._combo_populated:
             self._populate_dataset_combo()
+            self._combo_populated = True
         if self.dataset_dir is None:
             return
-        # 若当前打开的是父目录 (例如 config 里设了 raw/), 自动下钻到第一个可用批次
-        fmt = self.service.detect_format(self.dataset_dir)
-        if fmt == "empty":
-            children = self.service.discover_datasets(self.dataset_dir)
-            if children:
-                self.dataset_dir = children[0][0]
-                fmt = children[0][1]
-                self._populate_dataset_combo(extra_roots=[self.dataset_dir.parent])
+        self._load_gen += 1
+        gen = self._load_gen
+        self.replay.stop()
+        self.summary_label.setText(f"正在加载 {self.dataset_dir.name} ...")
+        self.list_widget.clear()
+        self.detail_alias_label.setText("正在读取 episode 列表...")
+        self.detail_meta_label.setText(str(self.dataset_dir))
+
+        t = _DatasetLoadThread(self.service, self.dataset_dir, gen, parent=self)
+        t.loaded.connect(self._on_async_loaded)
+        t.locked.connect(self._on_async_locked)
+        t.failed.connect(self._on_async_failed)
+        t.finished.connect(lambda _t=t: self._cleanup_load_thread(_t))
+        self._load_threads.append(t)
+        t.start()
+
+    def _cleanup_load_thread(self, t: _DatasetLoadThread):
         try:
-            self.episodes = self.service.list_episodes(self.dataset_dir)
-            summary = self.service.get_summary(self.dataset_dir)
-        except DatasetRewriteLockedError as e:
-            self.episodes = []
-            self.list_widget.clear()
-            self.header_label.setText(f"Dataset: {self.dataset_dir.name}  ⚠ 上次删除未完成")
-            self.summary_label.setText("Summary: — (lock 未释放)")
-            QMessageBox.critical(
-                self, "Dataset 删除未完成",
-                f"{e}\n\n请检查 dataset 一致性 / 从备份恢复后,手动删除 "
-                f".rewriting.lock 文件再重新打开."
-            )
+            self._load_threads.remove(t)
+        except ValueError:
+            pass
+        t.deleteLater()
+
+    def _on_async_loaded(self, gen: int, ds: Path, fmt: str, eps: list, summary: dict):
+        if gen != self._load_gen:
             return
-        self.header_label.setText(str(self.dataset_dir.name))
-        self.header_label.setToolTip(str(self.dataset_dir))
+        if self.dataset_dir is None or ds.resolve() != self.dataset_dir.resolve():
+            self.dataset_dir = ds
+            self._populate_dataset_combo(extra_roots=[ds.parent])
+        self._apply_loaded_episodes(fmt, eps, summary)
+
+    def _on_async_locked(self, gen: int, ds: Path, err: str):
+        if gen != self._load_gen:
+            return
+        self.episodes = []
+        self.list_widget.clear()
+        self.header_label.setText(f"Dataset: {ds.name}  ⚠ 上次删除未完成")
+        self.summary_label.setText("Summary: — (lock 未释放)")
+        QMessageBox.critical(
+            self, "Dataset 删除未完成",
+            f"{err}\n\n请检查 dataset 一致性 / 从备份恢复后,手动删除 "
+            f".rewriting.lock 文件再重新打开."
+        )
+
+    def _on_async_failed(self, gen: int, ds: Path, err: str):
+        if gen != self._load_gen:
+            return
+        self.episodes = []
+        self.list_widget.clear()
+        self.summary_label.setText(f"加载失败: {err}")
+        self.detail_alias_label.setText("加载失败")
+        self.detail_meta_label.setText(err)
+
+    def _apply_loaded_episodes(self, fmt: str, eps: list, summary: dict):
+        self.episodes = eps
+        self.header_label.setText(str(self.dataset_dir.name) if self.dataset_dir else "-")
+        self.header_label.setToolTip(str(self.dataset_dir) if self.dataset_dir else "")
         fmt_label = {"agilex_raw8": "B 格式 · agilex_raw8", "lerobot": "LeRobot"}.get(fmt, "空目录")
         self.format_badge.setText(fmt_label)
         self.format_badge.setVisible(True)
@@ -258,6 +326,27 @@ class DatasetBrowserTab(QWidget):
             self.replay._release()
             self.replay.cam_wrist.clear_preview("暂无画面")
             self.replay.cam_high.clear_preview("暂无画面")
+
+    def _refresh(self, rescan: bool = True):
+        if rescan or not self._combo_populated:
+            self._populate_dataset_combo()
+            self._combo_populated = True
+        if self.dataset_dir is None:
+            return
+        fmt = self.service.detect_format(self.dataset_dir)
+        if fmt == "empty":
+            children = self.service.discover_datasets(self.dataset_dir)
+            if children:
+                self.dataset_dir = children[0][0]
+                fmt = children[0][1]
+                self._populate_dataset_combo(extra_roots=[self.dataset_dir.parent])
+        try:
+            eps = self.service.list_episodes(self.dataset_dir)
+            summary = self.service.summarize_episodes(eps)
+        except DatasetRewriteLockedError as e:
+            self._on_async_locked(self._load_gen, self.dataset_dir, str(e))
+            return
+        self._apply_loaded_episodes(fmt, eps, summary)
 
     def _current_episode(self) -> EpisodeInfo | None:
         row = self.list_widget.currentRow()

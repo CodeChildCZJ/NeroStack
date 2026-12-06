@@ -65,11 +65,12 @@ class _ScanThread(QThread):
 
 
 class _CamSlot(QWidget):
-    """单个 cam 的卡片:预览 + 标记 + 3 按钮."""
+    """单个 cam 的卡片:预览 + 设备名 + 标记 + 3 按钮."""
 
-    def __init__(self, idx: int, on_label, on_unlabel):
+    def __init__(self, idx: int, on_label, on_unlabel, dev_info=None):
         super().__init__()
         self.idx = idx
+        self.dev_info = dev_info
         self._on_label = on_label
         self._on_unlabel = on_unlabel
         self.cap: Optional[cv2.VideoCapture] = None
@@ -78,11 +79,13 @@ class _CamSlot(QWidget):
         self.label_status = QLabel("当前: -")
         self.label_status.setStyleSheet("font-family: Consolas, monospace;")
 
-        self.btn_w = QPushButton("W")
-        self.btn_h = QPushButton("H")
-        self.btn_clear = QPushButton("⊘")
-        self.btn_w.setToolTip("标记为 wrist")
-        self.btn_h.setToolTip("标记为 high")
+        self.btn_w = QPushButton("W (腕部)")
+        self.btn_h = QPushButton("H (固定)")
+        self.btn_clear = QPushButton("清除")
+        for b in (self.btn_w, self.btn_h, self.btn_clear):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_w.setToolTip("标记为 wrist (腕部相机)")
+        self.btn_h.setToolTip("标记为 high (高位固定相机)")
         self.btn_clear.setToolTip("取消该 cam 标记")
         self.btn_w.clicked.connect(lambda: self._on_label("cam_wrist", self.idx))
         self.btn_h.clicked.connect(lambda: self._on_label("cam_high", self.idx))
@@ -94,8 +97,17 @@ class _CamSlot(QWidget):
         btn_row.addWidget(self.btn_clear)
 
         layout = QVBoxLayout(self)
-        title = QLabel(f"cam[{idx}]")
-        title.setStyleSheet("font-weight: bold;")
+        if dev_info is not None:
+            tag = " [Orbbec]" if dev_info.is_orbbec else (" [⚠ 笔记本自带-勿选]" if dev_info.is_builtin else "")
+            title_txt = f"cam[{idx}] · {dev_info.name}{tag}"
+        else:
+            title_txt = f"cam[{idx}]"
+        title = QLabel(title_txt)
+        title.setWordWrap(True)
+        if dev_info is not None and dev_info.is_builtin:
+            title.setStyleSheet("font-weight: bold; color: #f85149;")
+        else:
+            title.setStyleSheet("font-weight: bold;")
         layout.addWidget(title)
         layout.addWidget(self.view)
         layout.addWidget(self.label_status)
@@ -317,6 +329,13 @@ class CamCalibTab(QWidget):
         self.btn_scan.setEnabled(False)
         self.btn_done_reconnect.setEnabled(False)
 
+        # 枚举系统视频设备名（识别 Orbbec vs 笔记本自带摄像头）
+        try:
+            from realstack.hw.cameras.device_info import list_video_devices
+            self._dev_by_idx = {d.index: d for d in list_video_devices()}
+        except Exception:
+            self._dev_by_idx = {}
+
         # 起后台线程
         self._scan_thread = _ScanThread(self.MAX_IDX, parent=self)
         self._scan_thread.cam_found.connect(self._on_cam_found)
@@ -325,7 +344,8 @@ class CamCalibTab(QWidget):
 
     def _on_cam_found(self, idx: int, frame):
         """主线程:扫到一个 cam → 创卡片 + 显示首帧."""
-        slot = _CamSlot(idx, on_label=self._on_label, on_unlabel=self._on_unlabel)
+        dev_info = getattr(self, "_dev_by_idx", {}).get(idx)
+        slot = _CamSlot(idx, on_label=self._on_label, on_unlabel=self._on_unlabel, dev_info=dev_info)
         try:
             slot.view.update_frame(frame)
         except Exception as e:
@@ -376,10 +396,17 @@ class CamCalibTab(QWidget):
     # ---- mapping ----
 
     def _on_label(self, role: str, idx: int):
-        # 同 role 已挂他 cam → 先清
-        existing = self.mapping.get(role)
-        if existing is not None and existing != idx:
-            pass  # 直接覆盖
+        dev_info = getattr(self, "_dev_by_idx", {}).get(idx)
+        if dev_info is not None and dev_info.is_builtin:
+            ans = QMessageBox.warning(
+                self, "检测到笔记本内置摄像头",
+                f"cam[{idx}] 是笔记本自带摄像头（{dev_info.name}），通常不应作为机器人视角。\n\n"
+                "确定仍要绑定它吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
         # 同一 cam 之前是别的 role → 清旧
         for r in ("cam_wrist", "cam_high"):
             if r != role and self.mapping.get(r) == idx:

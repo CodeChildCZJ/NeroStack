@@ -180,6 +180,7 @@ class RealstackRecorderController(QObject):
         self._emitted_frames = 0
         self._fps_t0 = 0.0
         self._fps_n0 = 0
+        self._low_fps_streak = 0
         self._buffer = _DurationView(self)
 
         self._poll_timer = QTimer(self)
@@ -358,12 +359,17 @@ class RealstackRecorderController(QObject):
             self._emit_frames(n)
         if self._state == RecState.RECORDING:
             now = time.monotonic()
-            if now - self._fps_t0 >= 1.0:
+            # 用 2.0s 窗口平滑计算帧率 + 连续 2 个窗口偏低才告警，避免室内自动曝光单秒抖动误报
+            if now - self._fps_t0 >= 2.0:
                 actual = (n - self._fps_n0) / (now - self._fps_t0)
                 self._fps_t0, self._fps_n0 = now, n
                 self.actual_fps_changed.emit(actual)
-                if actual < self.fps * 0.85:
-                    self.low_fps_warning.emit(actual)
+                if actual < self.fps * 0.80:
+                    self._low_fps_streak += 1
+                    if self._low_fps_streak >= 2:
+                        self.low_fps_warning.emit(actual)
+                else:
+                    self._low_fps_streak = 0
         if self._watch.take_pause_request():
             self.auto_pause(LINKAGE_PAUSE_REASON)
         if self._state == RecState.RECORDING and self.is_software_teleop:
@@ -441,6 +447,7 @@ class RealstackRecorderController(QObject):
         else:   # RECORDING
             return
         self._fps_t0, self._fps_n0 = time.monotonic(), self.frame_count()
+        self._low_fps_streak = 0
         self._set_state(RecState.RECORDING)
 
     def _pause_rec(self) -> bool:

@@ -96,10 +96,28 @@ def main(argv: list[str] | None = None, *, scanner=None, orbbec_scanner=None) ->
     ap.add_argument("--max-index", type=int, default=6, help="扫描最大 index (默认 6)")
     ap.add_argument("--set", dest="assign", nargs="+", metavar="NAME=IDX",
                     help="写入相机映射, 如 --set high=0 wrist=1")
+    ap.add_argument("--auto-orbbec", action="store_true",
+                    help="自动跳过笔记本内置摄像头, 绑定检测到的两台 Orbbec 相机到 high/wrist")
     ap.add_argument("--out", default=None, help="目标 cam_mapping.json 路径 (默认 NERO_CAM_MAPPING_FILE 或 nero_data/cam_mapping.json)")
     a = ap.parse_args(argv)
 
     target = Path(a.out) if a.out else default_cam_mapping_path()
+
+    if a.auto_orbbec:
+        from realstack.hw.cameras.device_info import list_video_devices
+        devs = list_video_devices()
+        orbbecs = [d for d in devs if d.is_orbbec]
+        if len(orbbecs) < 2:
+            print(f"[cam-map] 自动绑定失败: 当前系统只识别到 {len(orbbecs)} 台 Orbbec 相机 (需要 2 台)。", file=sys.stderr)
+            for d in devs:
+                tag = "Orbbec" if d.is_orbbec else ("笔记本内置" if d.is_builtin else "其它")
+                print(f"  index {d.index}: {d.name} [{tag}]", file=sys.stderr)
+            return 1
+        mapping = {"cam_high": orbbecs[0].index, "cam_wrist": orbbecs[1].index}
+        saved = write_cam_mapping(target, mapping)
+        print(f"[cam-map] 已自动跳过内置摄像头并写入 {saved}: {mapping}")
+        print("[cam-map] 若 high/wrist 画面反了, 请交换两个编号: python -m realstack cam-map --set high=... wrist=...")
+        return 0
 
     if a.assign:
         try:
@@ -123,6 +141,8 @@ def main(argv: list[str] | None = None, *, scanner=None, orbbec_scanner=None) ->
     serials = ob_fn()
     if serials is not None:
         print(f"[cam-map] Orbbec SDK 检测到 {len(serials)} 台设备: {serials}")
+    from realstack.hw.cameras.device_info import list_video_devices
+    dev_by_idx = {d.index: d for d in list_video_devices()}
     sc_fn = scan_opencv_cameras if scanner is None else scanner
     cams = sc_fn(a.max_index)
     if not cams:
@@ -130,8 +150,13 @@ def main(argv: list[str] | None = None, *, scanner=None, orbbec_scanner=None) ->
         return 1
     for c in cams:
         status = f"{c['width']}x{c['height']}" if c["ok"] else "打开但读帧失败"
-        print(f"  index {c['index']}: {status}")
-    print("[cam-map] 写入示例: python -m realstack cam-map --set high=0 wrist=1")
+        dev = dev_by_idx.get(c["index"])
+        extra = ""
+        if dev is not None:
+            tag = "Orbbec" if dev.is_orbbec else ("笔记本内置-勿选" if dev.is_builtin else "外接")
+            extra = f"  ({dev.name} [{tag}])"
+        print(f"  index {c['index']}: {status}{extra}")
+    print("[cam-map] 写入示例: python -m realstack cam-map --set high=1 wrist=2  (或 --auto-orbbec)")
     return 0
 
 
