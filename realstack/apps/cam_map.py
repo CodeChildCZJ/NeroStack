@@ -80,10 +80,32 @@ def scan_orbbec_serials() -> list[str] | None:
         return []
 
 
-def write_cam_mapping(path: Path, mapping: dict[str, int]) -> Path:
+def write_cam_mapping(path: Path, mapping: dict[str, int], *, devices=None) -> Path:
+    """写入 cam_mapping.json；若能查到对应 Orbbec 硬件序列号 / device_id 一并写入，供后续换口自适应。"""
+    payload: dict = dict(mapping)
+    try:
+        from realstack.hw.cameras.device_info import list_video_devices
+        devs = list(list_video_devices() if devices is None else devices)
+        by_idx = {d.index: d for d in devs}
+        serials: dict[str, str] = {}
+        device_ids: dict[str, str] = {}
+        for k, idx in mapping.items():
+            d = by_idx.get(int(idx))
+            if d is None or d.is_builtin:
+                continue
+            if d.serial:
+                serials[k] = d.serial
+            if d.device_id:
+                device_ids[k] = d.device_id
+        if serials:
+            payload["serials"] = serials
+        if device_ids:
+            payload["device_ids"] = device_ids
+    except Exception:
+        pass
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(mapping, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path
 
 
@@ -153,7 +175,12 @@ def main(argv: list[str] | None = None, *, scanner=None, orbbec_scanner=None) ->
         dev = dev_by_idx.get(c["index"])
         extra = ""
         if dev is not None:
-            tag = "Orbbec" if dev.is_orbbec else ("笔记本内置-勿选" if dev.is_builtin else "外接")
+            if dev.is_orbbec:
+                tag = f"Orbbec, SN={dev.serial}" if dev.serial else "Orbbec"
+            elif dev.is_builtin:
+                tag = "笔记本内置-勿选"
+            else:
+                tag = f"外接, SN={dev.serial}" if dev.serial else "外接"
             extra = f"  ({dev.name} [{tag}])"
         print(f"  index {c['index']}: {status}{extra}")
     print("[cam-map] 写入示例: python -m realstack cam-map --set high=1 wrist=2  (或 --auto-orbbec)")

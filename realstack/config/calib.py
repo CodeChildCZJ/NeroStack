@@ -64,19 +64,38 @@ def load_joint_zero_offsets(path=JOINT_ZERO_OFFSETS_FILE) -> np.ndarray:
     return o * DEG2RAD
 
 
-def load_cam_mapping(path) -> dict:
+def load_cam_mapping_full(path) -> tuple[dict[str, int], dict[str, str], dict[str, str]]:
+    """读取 cam_mapping.json -> (indices, serials, device_ids)。
+    兼容旧格式 (仅 cam_high/cam_wrist 整数) 与新格式 (附带可选 serials / device_ids 供自适应找相机)。"""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             d = json.load(f)
     except FileNotFoundError as e:
         raise ConfigError(
             f"找不到相机映射文件 {path}。"
             "新机器请先运行: python -m realstack cam-map --scan 查看编号，"
-            "再用 python -m realstack cam-map --set high=0 wrist=1 生成（或设置 NERO_CAM_MAPPING_FILE）"
+            "再用 python -m realstack cam-map --set high=1 wrist=2 生成（或设置 NERO_CAM_MAPPING_FILE）"
         ) from e
     except (OSError, ValueError) as e:
         raise ConfigError(f"无法读取相机映射 {path}: {e}") from e
-    return {str(k): int(v) for k, v in d.items()}
+    if not isinstance(d, dict):
+        raise ConfigError(f"相机映射 {path} 顶层必须是 JSON 对象")
+    indices: dict[str, int] = {}
+    serials: dict[str, str] = {}
+    device_ids: dict[str, str] = {}
+    for k, v in d.items():
+        if k == "serials" and isinstance(v, dict):
+            serials = {str(sk): str(sv) for sk, sv in v.items() if sv}
+        elif k == "device_ids" and isinstance(v, dict):
+            device_ids = {str(dk): str(dv) for dk, dv in v.items() if dv}
+        else:
+            indices[str(k)] = int(v)
+    return indices, serials, device_ids
+
+
+def load_cam_mapping(path) -> dict:
+    indices, _, _ = load_cam_mapping_full(path)
+    return indices
 
 
 _LAT_KEYS = ("median_ms", "p90_ms", "n", "index", "width", "height", "measured_at")

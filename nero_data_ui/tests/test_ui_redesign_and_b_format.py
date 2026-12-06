@@ -309,3 +309,39 @@ def test_builtin_webcam_guard_detects_integrated_camera():
         VideoDeviceInfo(2, "Orbbec DaBai DCW RGB Camera", "vid_2bc5", is_builtin=False, is_orbbec=True),
     ]
     assert check_camera_mapping_safety(1, 2, devices=devs_two) == []
+
+
+def test_adaptive_camera_resolution_by_serial_and_skip_builtin(tmp_path):
+    from realstack.apps.cam_map import write_cam_mapping
+    from realstack.config.calib import load_cam_mapping, load_cam_mapping_full
+    from realstack.config.schema import CameraCfg, HardwareCfg
+    from realstack.hw.cameras.device_info import VideoDeviceInfo, resolve_adaptive_indices
+    from realstack.hw.cameras.mapping import resolve_camera_indices
+
+    # Case 1: Saved old mapping high=0, wrist=1, but index 0 became Integrated Camera and Orbbecs are on 1 & 2
+    devs_shifted = [
+        VideoDeviceInfo(0, "Integrated Camera", "id_0", "", is_builtin=True, is_orbbec=False),
+        VideoDeviceInfo(1, "Orbbec DaBai DCW RGB Camera", "id_a", "CH2SA33006E", is_builtin=False, is_orbbec=True),
+        VideoDeviceInfo(2, "Orbbec DaBai DCW RGB Camera", "id_b", "CHADB420053", is_builtin=False, is_orbbec=True),
+    ]
+    resolved, notes = resolve_adaptive_indices(
+        ("high", "wrist"),
+        saved_indices={"cam_high": 0, "cam_wrist": 1},
+        devices=devs_shifted,
+    )
+    assert resolved == {"high": 2, "wrist": 1}
+    assert notes
+
+    # Case 2: Write mapping with serials, then swap USB ports (indices swapped 1 <-> 2) -> serial locks exact physical cam!
+    mp = write_cam_mapping(tmp_path / "cam_mapping.json", {"cam_high": 1, "cam_wrist": 2}, devices=devs_shifted)
+    assert load_cam_mapping(mp) == {"cam_high": 1, "cam_wrist": 2}
+    idx, ser, did = load_cam_mapping_full(mp)
+    assert ser == {"cam_high": "CH2SA33006E", "cam_wrist": "CHADB420053"}
+
+    devs_swapped = [
+        VideoDeviceInfo(0, "Integrated Camera", "id_0", "", is_builtin=True, is_orbbec=False),
+        VideoDeviceInfo(1, "Orbbec DaBai DCW RGB Camera", "id_b_new", "CHADB420053", is_builtin=False, is_orbbec=True),
+        VideoDeviceInfo(2, "Orbbec DaBai DCW RGB Camera", "id_a_new", "CH2SA33006E", is_builtin=False, is_orbbec=True),
+    ]
+    hw = HardwareCfg(cameras=[CameraCfg(name="high"), CameraCfg(name="wrist")], cam_mapping_file=mp)
+    assert resolve_camera_indices(hw, devices=devs_swapped) == {"high": 2, "wrist": 1}

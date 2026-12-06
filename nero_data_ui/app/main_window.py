@@ -100,13 +100,12 @@ class MainWindow(QMainWindow):
 
         apply_theme(QApplication.instance(), self.state.theme)
 
-        # 同步外部 cam_mapping.json 到 AppState(若用户跑过 setup_cam_mapping.py)
+        # 同步外部 cam_mapping.json 到 AppState (兼容带 serials/device_ids 的新格式)
         _cam_mapping_file = CAM_MAPPING_FILE
         if _cam_mapping_file.exists():
             try:
-                # utf-8-sig: 容忍用户用 Notepad / PowerShell 写入的 BOM
-                with open(_cam_mapping_file, encoding="utf-8-sig") as f:
-                    ext = json.load(f)
+                from realstack.config.calib import load_cam_mapping
+                ext = load_cam_mapping(_cam_mapping_file)
                 if ext != self.state.cam_mapping:
                     self.state.set_cam_mapping(ext)
                     self.state.save()
@@ -606,9 +605,47 @@ class MainWindow(QMainWindow):
         return clicked is btn_continue
 
     def _sync_hw_cam_mapping(self):
-        """将最新 AppState.cam_mapping 同步到 HardwareManager，避免改完映射还要重启 UI。"""
-        self.hw.cam_high_idx = int(self.state.cam_mapping.get("cam_high", 0))
-        self.hw.cam_wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
+        """自适应解析当前两台 Orbbec 的 OpenCV 编号 (优先按硬件序列号，自动跳过笔记本内置摄像头)，
+        并同步到 AppState 与 HardwareManager，改完映射/换口无需重启 UI。"""
+        saved_idx = {
+            "cam_high": int(self.state.cam_mapping.get("cam_high", 0)),
+            "cam_wrist": int(self.state.cam_mapping.get("cam_wrist", 1)),
+        }
+        saved_ser: dict[str, str] = {}
+        saved_did: dict[str, str] = {}
+        try:
+            if CAM_MAPPING_FILE.exists():
+                from realstack.config.calib import load_cam_mapping_full
+                f_idx, saved_ser, saved_did = load_cam_mapping_full(CAM_MAPPING_FILE)
+                saved_idx.update(f_idx)
+        except Exception as e:
+            print(f"[_sync_hw_cam_mapping read] {e!r}")
+
+        try:
+            from realstack.hw.cameras.device_info import resolve_adaptive_indices
+            adapted, notes = resolve_adaptive_indices(
+                ("high", "wrist"),
+                saved_indices=saved_idx,
+                saved_serials=saved_ser,
+                saved_device_ids=saved_did,
+            )
+            high_idx = int(adapted.get("high", saved_idx["cam_high"]))
+            wrist_idx = int(adapted.get("wrist", saved_idx["cam_wrist"]))
+            if notes:
+                msg = "；".join(notes)
+                print(f"[cam-auto] {msg}")
+                self.statusBar().showMessage(f"自适应相机: {msg}", 6000)
+            new_map = {"cam_high": high_idx, "cam_wrist": wrist_idx}
+            if new_map != self.state.cam_mapping:
+                self.state.set_cam_mapping(new_map)
+                self.state.save()
+        except Exception as e:
+            print(f"[_sync_hw_cam_mapping adapt] {e!r}")
+            high_idx = saved_idx["cam_high"]
+            wrist_idx = saved_idx["cam_wrist"]
+
+        self.hw.cam_high_idx = high_idx
+        self.hw.cam_wrist_idx = wrist_idx
         if hasattr(self.hw, "_profile"):
             self.hw._profile = None
 
@@ -623,10 +660,11 @@ class MainWindow(QMainWindow):
         if self._preview_cams:
             self._stop_cam_preview()
             return
+        self._sync_hw_cam_mapping()
         if not self._check_builtin_webcam_guard("预览相机"):
             return
-        high_idx = int(self.state.cam_mapping.get("cam_high", 0))
-        wrist_idx = int(self.state.cam_mapping.get("cam_wrist", 1))
+        high_idx = int(self.hw.cam_high_idx)
+        wrist_idx = int(self.hw.cam_wrist_idx)
         self.hw_preview_btn.setEnabled(False)
         self.hw_preview_btn.setText("正在打开相机...")
         self.hw_busy_bar.setVisible(True)

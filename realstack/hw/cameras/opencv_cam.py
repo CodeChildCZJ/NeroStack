@@ -86,7 +86,7 @@ class OpenCVCamera:
             return int(self.cfg.index)
         if self._hw is None:
             raise ConfigError(f"相机 '{self.name}' 无 index 且无 HardwareCfg 可查映射")
-        return resolve_camera_indices(self._hw)[self.name]
+        return resolve_camera_indices(self._hw, adaptive=True)[self.name]
 
     def _backend(self) -> int:
         return _backend_flag(self.cfg.backend if self.cfg is not None else "auto")

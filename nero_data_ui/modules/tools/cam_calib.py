@@ -98,7 +98,12 @@ class _CamSlot(QWidget):
 
         layout = QVBoxLayout(self)
         if dev_info is not None:
-            tag = " [Orbbec]" if dev_info.is_orbbec else (" [⚠ 笔记本自带-勿选]" if dev_info.is_builtin else "")
+            if dev_info.is_orbbec:
+                tag = f" [Orbbec, SN={dev_info.serial}]" if dev_info.serial else " [Orbbec]"
+            elif dev_info.is_builtin:
+                tag = " [⚠ 笔记本自带-勿选]"
+            else:
+                tag = ""
             title_txt = f"cam[{idx}] · {dev_info.name}{tag}"
         else:
             title_txt = f"cam[{idx}]"
@@ -436,9 +441,9 @@ class CamCalibTab(QWidget):
 
     def _save(self):
         try:
-            self.mapping_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.mapping_file, "w", encoding="utf-8") as f:
-                json.dump(self.mapping, f, indent=2)
+            from realstack.apps.cam_map import write_cam_mapping
+            devs = list(getattr(self, "_dev_by_idx", {}).values()) or None
+            write_cam_mapping(self.mapping_file, self.mapping, devices=devs)
         except Exception as e:
             QMessageBox.warning(self, "保存失败", repr(e))
             return
@@ -446,8 +451,8 @@ class CamCalibTab(QWidget):
         self.state.save()
         QMessageBox.information(
             self, "已保存",
-            f"mapping 已写入 {self.mapping_file}\n"
-            f"下次重连硬件时会生效."
+            f"相机映射（含硬件序列号，支持后续自适应找相机）已写入:\n{self.mapping_file}\n\n"
+            f"点「标定完成 (重连硬件)」即可立刻生效。"
         )
 
     def _reset_to_saved(self):
